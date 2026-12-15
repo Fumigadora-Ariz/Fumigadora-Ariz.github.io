@@ -1,11 +1,12 @@
 ﻿// Service worker de la app General.
 // Estrategia "primero la red": al abrir con conexión siempre baja lo último (se actualiza sola);
 // sin conexión usa la copia guardada para que la app al menos abra.
-const VERSION = 'fa-general-1.0.0-20261215-075644';
+const VERSION = 'fa-general-1.0.0-20261215-080427';
 const ARCHIVOS = [
   './', 'index.html', 'app.css', 'manifest.webmanifest',
   'js/app.js', 'js/api.js', 'js/bloqueo.js', 'js/config.js', 'js/ui.js',
   'iconos/icono-192.png', 'iconos/icono-512.png', 'iconos/favicon-48.png', 'iconos/apple-touch-icon.png',
+  'iconos/icono-maskable-192.png', 'iconos/icono-maskable-512.png',
 ];
 
 self.addEventListener('install', (e) => {
