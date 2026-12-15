@@ -163,6 +163,9 @@ async function pedirBloqueo() {
 }
 
 function cerrarSesionLocal() {
+  // Cierra también la sesión en el servidor (si no hay internet, igual sale en este equipo).
+  const s = sesionGuardada();
+  if (s && s.sesionId) llamar('sesiones.revocar', { id: s.sesionId }).catch(() => {});
   borrarSesion();
   olvidarBloqueo();
   location.hash = '';
