@@ -448,10 +448,18 @@ function tarjetaTarea(t, { conDueno = true } = {}) {
         ? `<span class="marca verde">Aviso entregado · <a href="https://drive.google.com/file/d/${encodeURIComponent(t.fotoAvisoId)}/view" target="_blank" rel="noopener">ver foto</a></span>`
         : '<span class="marca verde">Aviso entregado en mano</span>');
     }
-    if (t.planillaUsada) marcas.push('<span class="marca verde">Planilla usada</span>');
+    if (t.conPlanilla && !t.planillaUsada) marcas.push('<span class="marca rojo">❌ Faltó la planilla</span>');
     if (t.hechaEn) marcas.push(`<span class="marca">Marcada ${esc(horaDe(t.hechaEn))}</span>`);
   }
   if (t.estado === 'PASADA') marcas.push(`<span class="marca">Pasada al ${esc(fechaCorta(t.pasadaA))}</span>`);
+  // Planilla de control (la hace el operario en el celular; el PDF queda en el Drive).
+  if (t.planillaUsada && t.planillaPdfId) {
+    const link = `<a href="https://drive.google.com/file/d/${encodeURIComponent(t.planillaPdfId)}/view" target="_blank" rel="noopener">ver PDF</a>`;
+    marcas.push(t.conPlanilla ? `<span class="marca verde">✅ Planilla generada · ${link}</span>`
+      : `<span class="marca amarillo">⚠️ Planilla extra · ${link}</span>`);
+  } else if (t.planillaUsada) {
+    marcas.push('<span class="marca rojo">Planilla sin PDF</span>');
+  }
 
   const estadoTxt = t._guardando ? 'Guardando…' : atrasada ? 'Atrasada' : ESTADOS[t.estado];
   const acciones = [];
@@ -462,6 +470,9 @@ function tarjetaTarea(t, { conDueno = true } = {}) {
     acciones.push(`<button type="button" class="btn chico peligro" data-acc="borrar" data-id="${t.id}">🗑 Borrar</button>`);
   } else if (['HECHA', 'PASADA'].includes(t.estado) && !t._guardando) {
     acciones.push(`<button type="button" class="btn chico peligro" data-acc="borrar" data-id="${t.id}">🗑 Borrar</button>`);
+  }
+  if (t.planillaUsada && !t.planillaPdfId && !t._guardando) {
+    acciones.unshift(`<button type="button" class="btn chico" data-acc="pdf" data-id="${t.id}">📋 Generar el PDF de la planilla</button>`);
   }
   return `<article class="tarea ${t.estado} ${atrasada ? 'atrasada' : ''} ${t._guardando ? 'guardando' : ''}">
     <div class="fila1"><span class="hora">${esc(t.horario || 'Sin horario')}</span>
@@ -484,6 +495,17 @@ function conectarAcciones(raiz, recargar) {
     if (!t) return;
     const acc = b.dataset.acc;
     if (acc === 'editar') { location.hash = '#/tarea/' + t.id; return; }
+    if (acc === 'pdf') {
+      cargando(true);
+      try {
+        const nueva = await llamar('planillas.regenerarPdf', { id: t.id });
+        tareaEnviada(t.id, nueva);
+        aviso(nueva.planillaPdfId ? 'Listo, PDF generado' : 'No se pudo generar el PDF. Probá más tarde.', nueva.planillaPdfId ? 'ok' : 'error');
+      } catch (e) { aviso(e.message, 'error'); }
+      cargando(false);
+      redibujarListas();
+      return;
+    }
     // Borrar, pasar y completar se ven al instante ("Guardando…") y se mandan por detrás.
     if (acc === 'borrar') {
       const queEs = (t.titulo || t.nombre || t.direccion) + ' — ' + fechaCorta(t.fecha);
@@ -1059,7 +1081,7 @@ function dibujarOperarios(c, sesiones) {
       <br><small class="ayuda">Último uso: ${esc(fechaCorta(s.ultimoUso.substring(0, 10)) + ' ' + horaDe(s.ultimoUso))}</small></div>
       <button type="button" class="btn chico peligro" data-ses="${esc(s.id)}">${s.id === yo.sesionId ? 'Salir' : 'Cerrar sesión'}</button></div>`).join('') || '<p class="vacio">—</p>'}
     <label class="check" style="margin-top:.6rem"><input type="checkbox" id="es-casa" ${yo.esCasa ? 'checked' : ''}> Este equipo es la PC de casa (ahí aparecen los pedidos para el Excel)</label>
-    <p class="ayuda">Versión de la app: ${esc(CONFIG.version)}${velocidadTexto()}</p></div>`;
+    <p class="ayuda">Versión de la app: publicada el ${esc(CONFIG.version)}${velocidadTexto()}</p></div>`;
   c.innerHTML = html;
 
   $$('button[data-sol]', c).forEach((b) => b.onclick = async () => {
