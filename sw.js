@@ -1,7 +1,7 @@
 ﻿// Service worker de la app General.
 // Estrategia "primero la red": al abrir con conexión siempre baja lo último (se actualiza sola);
 // sin conexión usa la copia guardada para que la app al menos abra.
-const VERSION = 'fa-general-1.0.0-20261215-080427';
+const VERSION = 'fa-general-1.0.0-20261215-080805';
 const ARCHIVOS = [
   './', 'index.html', 'app.css', 'manifest.webmanifest',
   'js/app.js', 'js/api.js', 'js/bloqueo.js', 'js/config.js', 'js/ui.js',
