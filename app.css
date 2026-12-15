@@ -228,3 +228,7 @@ h3.grupo { font-size: .9rem; color: var(--suave); margin: .9rem 0 .4rem; text-tr
 .cargando.visible { display: block; }
 .cargando::after { content: ""; display: block; height: 100%; width: 40%; background: var(--amarillo); animation: barra 1s infinite linear; }
 @keyframes barra { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+
+/* Tarea que se está mandando al servidor */
+.tarea.guardando { opacity: .7; border-style: dashed; }
+

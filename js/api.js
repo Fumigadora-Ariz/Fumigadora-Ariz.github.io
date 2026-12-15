@@ -19,6 +19,67 @@ export function guardarSesion(s) {
 }
 export function borrarSesion() {
   localStorage.removeItem(CLAVE_SESION);
+  // Al salir, también se borra lo guardado para mostrar rápido (no queda nada de la cuenta en el equipo).
+  Object.keys(localStorage).filter((k) => k.startsWith(PREFIJO_MEMORIA)).forEach((k) => localStorage.removeItem(k));
+}
+
+// ---------- Memoria para mostrar al instante ----------
+// Cada pantalla dibuja primero con lo último que vio (guardado en el equipo) y después con lo nuevo.
+const PREFIJO_MEMORIA = 'fa.mem:';
+const claveMemoria = (accion, datos) => PREFIJO_MEMORIA + accion + JSON.stringify(datos || {});
+
+/** Lo último guardado para ese pedido, o null. */
+export function memoria(accion, datos = {}) {
+  try { return JSON.parse(localStorage.getItem(claveMemoria(accion, datos)) || 'null'); } catch { return null; }
+}
+
+/**
+ * Después de crear o editar una tarea: la pone (o la mueve) en todas las listas de tareas guardadas
+ * donde corresponde, para que se vea al instante sin volver a pedir todo.
+ */
+export function meterTareaEnMemoria(tarea) { cambiarEnListasGuardadas(tarea.id, tarea); }
+
+/** ¿Esa tarea va en la lista pedida con esos filtros? */
+function entraEn(datos, t) {
+  return (!datos.operarioId || datos.operarioId === t.operarioId)
+    && (!datos.desde || t.fecha >= datos.desde) && (!datos.hasta || t.fecha <= datos.hasta);
+}
+
+/** Pone/mueve (o quita, si tarea es null) una tarea en todas las listas guardadas. */
+function cambiarEnListasGuardadas(id, tarea) {
+  const prefijo = PREFIJO_MEMORIA + 'tareas.listar';
+  Object.keys(localStorage).filter((k) => k.startsWith(prefijo)).forEach((k) => {
+    try {
+      const datos = JSON.parse(k.slice(prefijo.length) || '{}');
+      const guardado = JSON.parse(localStorage.getItem(k));
+      if (!guardado || !Array.isArray(guardado.tareas)) return;
+      guardado.tareas = guardado.tareas.filter((x) => x.id !== id);
+      if (tarea && entraEn(datos, tarea)) guardado.tareas.push(tarea);
+      localStorage.setItem(k, JSON.stringify(guardado));
+    } catch { /* se ignora: la lista nueva llega igual por detrás */ }
+  });
+}
+
+// ---------- Tareas que se están enviando ("Guardando…") ----------
+// Se muestran al instante; mientras el servidor no confirma, se agregan a toda lista que llegue.
+const enviando = new Map();
+export function tareaEnviando(t) { enviando.set(t.id, t); cambiarEnListasGuardadas(t.id, t); }
+/** Tarea que se está borrando: deja de verse ya (si falla, tareaEnviada la devuelve). */
+export function tareaQuitando(id) { enviando.set(id, null); cambiarEnListasGuardadas(id, null); }
+/** El servidor confirmó (real = la tarea guardada) o se descartó (real = como estaba antes, o null). */
+export function tareaEnviada(id, real) { enviando.delete(id); cambiarEnListasGuardadas(id, real || null); }
+
+/** Igual que llamar(), pero además guarda la respuesta para la próxima vez. */
+export async function llamarYGuardar(accion, datos = {}) {
+  const r = await llamar(accion, datos);
+  if (accion === 'tareas.listar' && r && Array.isArray(r.tareas) && enviando.size) {
+    enviando.forEach((t, id) => {
+      r.tareas = r.tareas.filter((x) => x.id !== id);
+      if (t && entraEn(datos, t)) r.tareas.push(t);
+    });
+  }
+  try { localStorage.setItem(claveMemoria(accion, datos), JSON.stringify(r)); } catch { /* lleno: no pasa nada */ }
+  return r;
 }
 
 export async function llamar(accion, datos = {}, { sinAuth = false } = {}) {

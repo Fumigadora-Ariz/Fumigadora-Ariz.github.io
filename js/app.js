@@ -1,6 +1,6 @@
 // App "Fumigadora Ariz General" (dueño).
 import { CONFIG } from './config.js';
-import { llamar, sesionGuardada, guardarSesion, borrarSesion, eventos, ErrorApi } from './api.js';
+import { llamar, llamarYGuardar, memoria, tareaEnviando, tareaEnviada, tareaQuitando, sesionGuardada, guardarSesion, borrarSesion, eventos, ErrorApi } from './api.js';
 import { bloqueoDisponible, bloqueoConfigurado, configurarBloqueo, desbloquear, olvidarBloqueo } from './bloqueo.js';
 import {
   esc, $, $$, iso, hoy, deIso, sumarDias, fechaLinda, fechaCorta, nombreMes, plata, horaDe, normalizar,
@@ -24,7 +24,17 @@ const estado = {
   filtroOp: 'TODOS',
   tareasMes: [],
   ocultoDesde: 0,
+  turno: 0, // cada pantalla que se abre suma 1; una carga vieja no dibuja encima de una nueva
+  saltarMemoria: false, // después de un cambio propio: no mostrar lo guardado (estaría desactualizado)
 };
+
+const mismo = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/** true si esta pantalla no debe mostrar lo guardado (hubo un cambio propio recién). */
+function saltarMemoria() {
+  const s = estado.saltarMemoria || estado.saltarProxima;
+  estado.saltarProxima = false;
+  return s;
+}
 
 // ---------- Arranque ----------
 
@@ -192,20 +202,35 @@ async function entrarALaApp() {
     };
     setInterval(() => { if (!document.hidden && !$('#app').classList.contains('oculto')) refrescarInicio(); }, 60000);
   }
-  await refrescarInicio();
+  // Con lo guardado de la vez anterior se muestra al instante; lo nuevo llega por detrás.
+  const guardado = memoria('inicio');
+  if (guardado) {
+    aplicarInicio(guardado);
+    asegurarClientes(guardado.clientesVersion).catch(() => {});
+    refrescarInicio();
+  } else {
+    await refrescarInicio();
+  }
   if (!location.hash) location.hash = '#/agenda';
   else mostrarRuta();
 }
 
+function aplicarInicio(r) {
+  estado.operarios = r.operarios;
+  estado.solicitudes = r.solicitudes;
+  $('#punto-operarios').textContent = r.solicitudes.length;
+  $('#punto-operarios').classList.toggle('oculto', !r.solicitudes.length);
+  $('#punto-cobros').textContent = r.pendientesDePago;
+  $('#punto-cobros').classList.toggle('oculto', !r.pendientesDePago);
+}
+
 async function refrescarInicio(conAviso) {
   try {
-    const r = await llamar('inicio');
-    estado.operarios = r.operarios;
-    estado.solicitudes = r.solicitudes;
-    $('#punto-operarios').textContent = r.solicitudes.length;
-    $('#punto-operarios').classList.toggle('oculto', !r.solicitudes.length);
-    $('#punto-cobros').textContent = r.pendientesDePago;
-    $('#punto-cobros').classList.toggle('oculto', !r.pendientesDePago);
+    const r = await llamarYGuardar('inicio');
+    const opsAntes = JSON.stringify(estado.operarios);
+    aplicarInicio(r);
+    // Si cambiaron los operarios (nombre, alta), se actualizan los botones de la agenda.
+    if (opsAntes !== JSON.stringify(estado.operarios) && $('#chips')) dibujarChips();
     await asegurarClientes(r.clientesVersion);
     if (r.solicitudes.length && !location.hash.startsWith('#/operarios')) {
       aviso(`Hay ${r.solicitudes.length} celular(es) esperando autorización (Operarios).`);
@@ -264,7 +289,8 @@ async function vistaAgenda() {
   const m = estado.mesVisto;
   const inicioGrilla = new Date(m); inicioGrilla.setDate(1 - ((m.getDay() + 6) % 7)); // lunes
   const finGrilla = new Date(inicioGrilla); finGrilla.setDate(inicioGrilla.getDate() + 41);
-  c.innerHTML = `<div class="cal"><div class="cal-cab">
+  c.dataset.vista = 'agenda';
+  c.innerHTML =`<div class="cal"><div class="cal-cab">
       <button type="button" class="btn chico" id="mes-ant" aria-label="Mes anterior">‹</button>
       <h2>${esc(nombreMes(m.getFullYear(), m.getMonth()))}</h2>
       <button type="button" class="btn chico" id="mes-sig" aria-label="Mes siguiente">›</button></div>
@@ -274,12 +300,25 @@ async function vistaAgenda() {
   $('#mes-ant').onclick = () => { estado.mesVisto = new Date(m.getFullYear(), m.getMonth() - 1, 1, 12); vistaAgenda(); };
   $('#mes-sig').onclick = () => { estado.mesVisto = new Date(m.getFullYear(), m.getMonth() + 1, 1, 12); vistaAgenda(); };
   dibujarChips();
-  dibujarGrilla(inicioGrilla, m.getMonth());
+  const turno = ++estado.turno;
+  const datos = { desde: iso(inicioGrilla), hasta: iso(finGrilla) };
+  // Al instante: lo guardado (o, después de un cambio propio, lo que ya estaba en pantalla).
+  const previo = saltarMemoria() ? { tareas: estado.tareasMes } : memoria('tareas.listar', datos);
+  if (previo) {
+    estado.tareasMes = previo.tareas;
+    dibujarGrilla(inicioGrilla, m.getMonth());
+    dibujarDia();
+  } else {
+    dibujarGrilla(inicioGrilla, m.getMonth());
+  }
   try {
     cargando(true);
-    const r = await llamar('tareas.listar', { desde: iso(inicioGrilla), hasta: iso(finGrilla) });
+    const r = await llamarYGuardar('tareas.listar', datos);
+    if (turno !== estado.turno) return; // ya se abrió otra pantalla u otro mes
+    if (previo && mismo(previo.tareas, r.tareas)) return;
     estado.tareasMes = r.tareas;
   } catch (e) {
+    if (turno !== estado.turno) return;
     aviso(e.message, 'error');
   } finally { cargando(false); }
   dibujarGrilla(inicioGrilla, m.getMonth());
@@ -385,15 +424,15 @@ function tarjetaTarea(t, { conDueno = true } = {}) {
   }
   if (t.estado === 'PASADA') marcas.push(`<span class="marca">Pasada al ${esc(fechaCorta(t.pasadaA))}</span>`);
 
-  const estadoTxt = atrasada ? 'Atrasada' : ESTADOS[t.estado];
+  const estadoTxt = t._guardando ? 'Guardando…' : atrasada ? 'Atrasada' : ESTADOS[t.estado];
   const acciones = [];
-  if (t.estado === 'PENDIENTE') {
+  if (t.estado === 'PENDIENTE' && !t._guardando) {
     if (t.operarioId === DUENO && conDueno) acciones.push(`<button type="button" class="btn verde chico" data-acc="completar" data-id="${t.id}">✓ Completada</button>`);
     acciones.push(`<button type="button" class="btn chico" data-acc="editar" data-id="${t.id}">✎ Editar</button>`);
     acciones.push(`<button type="button" class="btn chico" data-acc="pasar" data-id="${t.id}">→ Pasar</button>`);
     acciones.push(`<button type="button" class="btn chico peligro" data-acc="borrar" data-id="${t.id}">🗑 Borrar</button>`);
   }
-  return `<article class="tarea ${t.estado} ${atrasada ? 'atrasada' : ''}">
+  return `<article class="tarea ${t.estado} ${atrasada ? 'atrasada' : ''} ${t._guardando ? 'guardando' : ''}">
     <div class="fila1"><span class="hora">${esc(t.horario || 'Sin horario')}</span>
       <span class="tipo">${esc(TIPOS[t.tipo])}</span>
       <span class="estado ${atrasada ? 'atrasada' : t.estado}">${esc(estadoTxt)}</span></div>
@@ -414,22 +453,54 @@ function conectarAcciones(raiz, recargar) {
     if (!t) return;
     const acc = b.dataset.acc;
     if (acc === 'editar') { location.hash = '#/tarea/' + t.id; return; }
+    // Borrar, pasar y completar se ven al instante ("Guardando…") y se mandan por detrás.
     if (acc === 'borrar') {
       if (!(await confirmar('¿Borrar esta tarea?', (t.titulo || t.nombre || t.direccion) + ' — ' + fechaCorta(t.fecha), 'Sí, borrar', 'No'))) return;
-      return ejecutar(() => llamar('tareas.borrar', { id: t.id }), 'Tarea borrada', recargar);
+      return porDetras(t, [{ id: t.id, nueva: null }], () => llamar('tareas.borrar', { id: t.id }), 'Tarea borrada', 'No se pudo borrar la tarea');
     }
     if (acc === 'pasar') {
       const fecha = await elegirFechaPasar(t);
       if (!fecha) return;
-      return ejecutar(() => llamar('tareas.pasar', { id: t.id, fecha, nuevaId: crypto.randomUUID() }),
-        'Tarea pasada al ' + fechaCorta(fecha), recargar);
+      const nuevaId = crypto.randomUUID();
+      return porDetras(t, [
+        { id: t.id, nueva: { ...t, estado: 'PASADA', pasadaA: fecha } },
+        { id: nuevaId, nueva: { ...t, id: nuevaId, fecha, estado: 'PENDIENTE', origenId: t.id } },
+      ], () => llamar('tareas.pasar', { id: t.id, fecha, nuevaId }), 'Tarea pasada al ' + fechaCorta(fecha), 'No se pudo pasar la tarea');
     }
     if (acc === 'completar') {
       const datos = await preguntarCompletar(t);
       if (!datos) return;
-      return ejecutar(() => llamar('tareas.completar', { id: t.id, ...datos }), 'Tarea completada', recargar);
+      const { foto, ...resto } = datos;
+      return porDetras(t, [{ id: t.id, nueva: { ...t, ...resto, estado: 'HECHA', hechaEn: new Date().toISOString().slice(0, 19) } }],
+        () => llamar('tareas.completar', { id: t.id, ...datos }), 'Tarea completada', 'No se pudo marcar como completada');
     }
   });
+}
+
+/**
+ * Muestra el cambio al instante (con "Guardando…") y lo manda al servidor por detrás.
+ * cambios: [{ id, nueva }] — nueva = cómo queda la tarea (null = desaparece).
+ * Si falla: Reintentar, o Deshacer (todo vuelve como estaba).
+ */
+async function porDetras(original, cambios, llamada, textoOk, textoError) {
+  cambios.forEach((c) => (c.nueva ? tareaEnviando({ ...c.nueva, _guardando: true }) : tareaQuitando(c.id)));
+  redibujarListas();
+  try {
+    await llamada();
+    cambios.forEach((c) => tareaEnviada(c.id, c.nueva));
+    aviso(textoOk, 'ok');
+    refrescarInicio();
+  } catch (e) {
+    const r = await dialogo({
+      titulo: textoError,
+      html: `<p>${esc(e.message)}</p><p class="ayuda">${esc(original.titulo || original.nombre || original.direccion || '')} — ${esc(fechaCorta(original.fecha))}</p>`,
+      botones: [{ texto: 'Deshacer', valor: 'no' }, { texto: 'Reintentar', valor: 'si', clase: 'primario' }],
+    });
+    if (r === 'si') return porDetras(original, cambios, llamada, textoOk, textoError);
+    cambios.forEach((c) => tareaEnviada(c.id, c.id === original.id ? original : null));
+    aviso('Se dejó como estaba');
+  }
+  redibujarListas();
 }
 
 async function ejecutar(fn, textoOk, recargar) {
@@ -438,7 +509,10 @@ async function ejecutar(fn, textoOk, recargar) {
     await fn();
     aviso(textoOk, 'ok');
     refrescarInicio();
-    if (recargar) await recargar();
+    if (recargar) {
+      estado.saltarMemoria = true; // lo guardado quedó viejo: esperar lo nuevo sin mostrarlo
+      try { await recargar(); } finally { estado.saltarMemoria = false; }
+    }
   } catch (e) {
     aviso(e.message, 'error');
   } finally { cargando(false); }
@@ -527,14 +601,25 @@ function achicarFoto(archivo) {
 
 async function vistaMisTrabajos() {
   const c = $('#contenido');
-  c.innerHTML = '<p class="vacio">Cargando…</p>';
+  const turno = ++estado.turno;
+  const datos = { operarioId: DUENO, desde: sumarDias(hoy(), -7) };
+  const saltar = saltarMemoria();
+  const previo = saltar ? null : memoria('tareas.listar', datos);
+  if (previo) dibujarMisTrabajos(c, previo.tareas);
+  else if (!(saltar && c.dataset.vista === 'mis')) { c.dataset.vista = ''; c.innerHTML = '<p class="vacio">Cargando…</p>'; }
   try {
     cargando(true);
-    const r = await llamar('tareas.listar', { operarioId: DUENO, desde: sumarDias(hoy(), -7) });
-    estado.misTareas = r.tareas.filter((t) => t.estado !== 'BORRADA');
+    const r = await llamarYGuardar('tareas.listar', datos);
+    if (turno !== estado.turno || (previo && mismo(previo.tareas, r.tareas))) return;
+    dibujarMisTrabajos(c, r.tareas);
   } catch (e) {
-    c.innerHTML = `<p class="vacio">${esc(e.message)}</p>`; return;
+    if (turno === estado.turno && !previo) c.innerHTML = `<p class="vacio">${esc(e.message)}</p>`;
   } finally { cargando(false); }
+}
+
+function dibujarMisTrabajos(c, tareas) {
+  c.dataset.vista = 'mis';
+  estado.misTareas = tareas.filter((t) => t.estado !== 'BORRADA');
   const pend = estado.misTareas.filter((t) => t.estado === 'PENDIENTE');
   const hechas = estado.misTareas.filter((t) => t.estado !== 'PENDIENTE').reverse();
   let html = '<h2 class="dia">Mis trabajos</h2>';
@@ -572,6 +657,8 @@ function buscarClientes(texto) {
 
 async function vistaFormulario(id, params) {
   const c = $('#contenido');
+  c.dataset.vista = 'form';
+  ++estado.turno;
   let t = null;
   if (id) {
     t = buscarTarea(id);
@@ -804,34 +891,69 @@ async function vistaFormulario(id, params) {
     if (d.seCobra && (d.monto == null || isNaN(d.monto))) return aviso('Poné el monto a cobrar', 'error');
     if (d.seCobra && !d.comprobante) return aviso('Elegí recibo o factura', 'error');
 
-    cargando(true);
-    try {
-      if (t) {
-        await llamar('tareas.editar', { id: t.id, cambios: d });
-        aviso('Cambios guardados', 'ok');
-      } else {
-        await llamar('tareas.crear', { id: crypto.randomUUID(), ...d });
-        aviso('Tarea guardada', 'ok');
-      }
-      estado.diaElegido = d.fecha;
-      const dd = deIso(d.fecha); estado.mesVisto = new Date(dd.getFullYear(), dd.getMonth(), 1, 12);
-      location.hash = d.operarioId === DUENO ? '#/mis' : '#/agenda';
-    } catch (err) {
-      aviso(err.message, 'error');
-    } finally { cargando(false); }
+    // Guardado "por detrás": la tarea se ve al instante con "Guardando…" y se manda al servidor.
+    const id = t ? t.id : crypto.randomUUID();
+    const provisional = { ...(t || {}), ...d, id, estado: t ? t.estado : 'PENDIENTE', _guardando: true };
+    tareaEnviando(provisional);
+    estado.diaElegido = d.fecha;
+    const dd = deIso(d.fecha); estado.mesVisto = new Date(dd.getFullYear(), dd.getMonth(), 1, 12);
+    location.hash = d.operarioId === DUENO ? '#/mis' : '#/agenda';
+    enviarTarea(!!t, id, d, t);
   };
+}
+
+/** Manda la tarea al servidor. Si falla, ofrece reintentar; si se descarta, vuelve como estaba. */
+async function enviarTarea(esEdicion, id, d, original) {
+  try {
+    const real = esEdicion ? await llamar('tareas.editar', { id, cambios: d }) : await llamar('tareas.crear', { id, ...d });
+    tareaEnviada(id, real);
+    aviso(esEdicion ? 'Cambios guardados' : 'Tarea guardada', 'ok');
+    refrescarInicio();
+  } catch (e) {
+    const r = await dialogo({
+      titulo: esEdicion ? 'No se pudieron guardar los cambios' : 'No se pudo guardar la tarea',
+      html: `<p>${esc(e.message)}</p><p class="ayuda">${esc(d.titulo || d.nombre || d.direccion || '')} — ${esc(fechaCorta(d.fecha))}</p>`,
+      botones: [{ texto: 'Descartar', valor: 'no' }, { texto: 'Reintentar', valor: 'si', clase: 'primario' }],
+    });
+    if (r === 'si') return enviarTarea(esEdicion, id, d, original);
+    tareaEnviada(id, original); // nueva: desaparece; edición: vuelve como estaba
+    aviso(esEdicion ? 'Cambios descartados' : 'Tarea descartada');
+  }
+  redibujarListas();
+}
+
+/** Vuelve a dibujar la agenda o Mis trabajos (si es lo que está en pantalla) con lo guardado. */
+function redibujarListas() {
+  const v = $('#contenido').dataset.vista;
+  if (v === 'agenda') vistaAgenda();
+  else if (v === 'mis') vistaMisTrabajos();
 }
 
 // ---------- Operarios ----------
 
 async function vistaOperarios() {
   const c = $('#contenido');
-  if (!c.querySelector('.grilla-op')) c.innerHTML = '<p class="vacio">Cargando…</p>';
+  const turno = ++estado.turno;
+  const saltar = saltarMemoria();
+  const sesPrevias = memoria('sesiones.listar');
+  // Al instante con lo que ya se sabe; inicio y sesiones se piden a la vez por detrás.
+  if (!saltar && estado.operarios.length && sesPrevias) dibujarOperarios(c, sesPrevias);
+  else if (!(saltar && c.dataset.vista === 'operarios')) { c.dataset.vista = ''; c.innerHTML = '<p class="vacio">Cargando…</p>'; }
+  const antes = JSON.stringify([estado.operarios, estado.solicitudes, sesPrevias]);
+  let sesiones = sesPrevias || [];
   cargando(true);
-  await refrescarInicio();
+  await Promise.all([
+    refrescarInicio(),
+    llamarYGuardar('sesiones.listar').then((r) => { sesiones = r; }).catch(() => {}),
+  ]);
   cargando(false);
-  let sesiones = [];
-  try { sesiones = await llamar('sesiones.listar'); } catch { /* sigue */ }
+  if (turno !== estado.turno) return;
+  if (c.dataset.vista === 'operarios' && JSON.stringify([estado.operarios, estado.solicitudes, sesiones]) === antes) return;
+  dibujarOperarios(c, sesiones);
+}
+
+function dibujarOperarios(c, sesiones) {
+  c.dataset.vista = 'operarios';
   const yo = sesionGuardada() || {};
   let html = '';
   estado.solicitudes.forEach((s) => {
@@ -918,14 +1040,24 @@ async function vistaOperarios() {
 
 async function vistaCobros() {
   const c = $('#contenido');
-  c.innerHTML = '<p class="vacio">Cargando…</p>';
-  let lista = [];
+  const turno = ++estado.turno;
+  const saltar = saltarMemoria();
+  const previo = saltar ? null : memoria('tareas.pendientesDePago');
+  if (previo) dibujarCobros(c, previo);
+  else if (!(saltar && c.dataset.vista === 'cobros')) { c.dataset.vista = ''; c.innerHTML = '<p class="vacio">Cargando…</p>'; }
   try {
     cargando(true);
-    lista = await llamar('tareas.pendientesDePago');
+    const lista = await llamarYGuardar('tareas.pendientesDePago');
+    if (turno !== estado.turno || (previo && mismo(previo, lista))) return;
+    dibujarCobros(c, lista);
   } catch (e) {
-    c.innerHTML = `<p class="vacio">${esc(e.message)}</p>`; return;
+    if (turno === estado.turno && !previo) c.innerHTML = `<p class="vacio">${esc(e.message)}</p>`;
   } finally { cargando(false); }
+}
+
+function dibujarCobros(c, lista) {
+  c.dataset.vista = 'cobros';
+  lista = lista.slice();
   lista.sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
   const total = lista.reduce((s, t) => s + (Number(t.monto) || 0), 0);
   let html = `<h2 class="dia">Pendientes de pago</h2>`;
