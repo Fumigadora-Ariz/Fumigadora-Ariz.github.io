@@ -1,0 +1,101 @@
+// Ayudas de pantalla: escapar texto, fechas, avisos, diálogos.
+
+export function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+export const $ = (sel, raiz = document) => raiz.querySelector(sel);
+export const $$ = (sel, raiz = document) => [...raiz.querySelectorAll(sel)];
+
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
+  'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+export function iso(d) {
+  const z = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+}
+export function hoy() { return iso(new Date()); }
+export function deIso(s) {
+  const [a, m, d] = s.split('-').map(Number);
+  return new Date(a, m - 1, d, 12);
+}
+export function sumarDias(s, n) {
+  const d = deIso(s); d.setDate(d.getDate() + n); return iso(d);
+}
+export function fechaLinda(s) {
+  const d = deIso(s);
+  const base = `${DIAS[d.getDay()]} ${d.getDate()} de ${MESES[d.getMonth()]}`;
+  if (s === hoy()) return 'Hoy, ' + base;
+  if (s === sumarDias(hoy(), 1)) return 'Mañana, ' + base;
+  return base.charAt(0).toUpperCase() + base.slice(1);
+}
+export function fechaCorta(s) {
+  const [a, m, d] = s.split('-');
+  return `${d}/${m}/${a}`;
+}
+export function nombreMes(anio, mes) {
+  return MESES[mes].charAt(0).toUpperCase() + MESES[mes].slice(1) + ' ' + anio;
+}
+export function plata(n) {
+  if (n == null || n === '') return '';
+  return '$' + Number(n).toLocaleString('es-AR', { maximumFractionDigits: 2 });
+}
+export function horaDe(isoHora) {
+  return isoHora ? isoHora.substring(11, 16) : '';
+}
+/** Para buscar sin importar mayúsculas, tildes, "Nº", puntos. */
+export function normalizar(s) {
+  return String(s || '').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/N[°º]\s*/g, '').replace(/[.\-,°º]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+let timerAviso;
+export function aviso(texto, tipo = 'info') {
+  const el = $('#aviso');
+  el.textContent = texto;
+  el.className = 'aviso visible ' + tipo;
+  clearTimeout(timerAviso);
+  timerAviso = setTimeout(() => { el.className = 'aviso'; }, tipo === 'error' ? 6000 : 3000);
+}
+
+/** Diálogo con botones. botones: [{texto, valor, clase}] -> Promise(valor | null) */
+export function dialogo({ titulo, html = '', botones }) {
+  return new Promise((resolver) => {
+    const fondo = document.createElement('div');
+    fondo.className = 'dialogo-fondo';
+    fondo.innerHTML = `<div class="dialogo" role="dialog" aria-modal="true">
+      <h3>${esc(titulo)}</h3><div class="dialogo-cuerpo">${html}</div>
+      <div class="dialogo-botones">${botones.map((b, i) =>
+        `<button type="button" class="btn ${b.clase || ''}" data-i="${i}">${esc(b.texto)}</button>`).join('')}</div></div>`;
+    document.body.appendChild(fondo);
+    const cerrar = (v) => { fondo.remove(); resolver(v); };
+    fondo.addEventListener('click', (e) => {
+      if (e.target === fondo) return cerrar(null);
+      const b = e.target.closest('button[data-i]');
+      if (!b) return;
+      const def = botones[Number(b.dataset.i)];
+      if (def.validar) {
+        const v = def.validar(fondo);
+        if (v === false) return;
+        return cerrar(v);
+      }
+      cerrar(def.valor);
+    });
+    const primero = fondo.querySelector('input, select, textarea');
+    if (primero) primero.focus();
+  });
+}
+
+export function confirmar(titulo, texto, si = 'Sí', no = 'No') {
+  return dialogo({
+    titulo, html: texto ? `<p>${esc(texto)}</p>` : '',
+    botones: [{ texto: no, valor: false }, { texto: si, valor: true, clase: 'primario' }],
+  });
+}
+
+export function cargando(si) {
+  $('#cargando').classList.toggle('visible', !!si);
+}

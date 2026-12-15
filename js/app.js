@@ -1,0 +1,950 @@
+// App "Fumigadora Ariz General" (dueño).
+import { CONFIG } from './config.js';
+import { llamar, sesionGuardada, guardarSesion, borrarSesion, eventos, ErrorApi } from './api.js';
+import { bloqueoDisponible, bloqueoConfigurado, configurarBloqueo, desbloquear, olvidarBloqueo } from './bloqueo.js';
+import {
+  esc, $, $$, iso, hoy, deIso, sumarDias, fechaLinda, fechaCorta, nombreMes, plata, horaDe, normalizar,
+  aviso, dialogo, confirmar, cargando,
+} from './ui.js';
+
+const DUENO = 'DUENO';
+const TIPOS = { FUMIGACION: 'Fumigación', COBRAR: 'Cobrar', AVISO: 'Llevar aviso', MANUAL: 'Otra tarea' };
+const ESTADOS = { PENDIENTE: 'Pendiente', HECHA: 'Hecha', PASADA: 'Pasada', BORRADA: 'Borrada' };
+const BLOQUEAR_TRAS_MS = 5 * 60 * 1000;
+// Solo para probar en esta PC (localhost): permite saltear el bloqueo.
+const ES_LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
+
+const estado = {
+  operarios: [],
+  solicitudes: [],
+  clientes: [],
+  clientesVersion: '',
+  mesVisto: null, // Date del 1° del mes
+  diaElegido: hoy(),
+  filtroOp: 'TODOS',
+  tareasMes: [],
+  ocultoDesde: 0,
+};
+
+// ---------- Arranque ----------
+
+if ('serviceWorker' in navigator && !ES_LOCAL) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+eventos.addEventListener('sesion-vencida', () => {
+  aviso('La sesión venció. Volvé a entrar con tu cuenta de Google.', 'error');
+  mostrarPantalla('entrar');
+  prepararGoogle();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { estado.ocultoDesde = Date.now(); return; }
+  if (estado.ocultoDesde && Date.now() - estado.ocultoDesde > BLOQUEAR_TRAS_MS && sesionGuardada()) {
+    pedirBloqueo();
+  } else if (!$('#app').classList.contains('oculto')) {
+    refrescarInicio();
+  }
+});
+
+async function arrancar() {
+  if (!sesionGuardada()) {
+    mostrarPantalla('entrar');
+    prepararGoogle();
+    return;
+  }
+  pedirBloqueo();
+}
+
+function mostrarPantalla(cual) {
+  $('#pantalla-entrar').classList.toggle('oculto', cual !== 'entrar');
+  $('#pantalla-bloqueo').classList.toggle('oculto', cual !== 'bloqueo');
+  $('#app').classList.toggle('oculto', cual !== 'app');
+}
+
+// ---------- Entrar con Google ----------
+
+async function prepararGoogle() {
+  const err = $('#entrar-error');
+  err.classList.add('oculto');
+  let clientId = '';
+  try {
+    clientId = (await llamar('config.publica', {}, { sinAuth: true })).oauthClientId;
+  } catch (e) {
+    err.textContent = e.message; err.classList.remove('oculto');
+    return;
+  }
+  if (!clientId) {
+    err.textContent = 'Falta configurar el inicio de sesión con Google en el backend.';
+    err.classList.remove('oculto');
+    return;
+  }
+  const esperarGoogle = () => new Promise((ok) => {
+    const t = setInterval(() => { if (window.google && google.accounts && google.accounts.id) { clearInterval(t); ok(); } }, 100);
+  });
+  await esperarGoogle();
+  google.accounts.id.initialize({ client_id: clientId, callback: alEntrarConGoogle, ux_mode: 'popup' });
+  $('#boton-google').innerHTML = '';
+  google.accounts.id.renderButton($('#boton-google'), { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill', locale: 'es' });
+}
+
+async function alEntrarConGoogle(respuesta) {
+  const equipo = await dialogo({
+    titulo: '¿Qué equipo es este?',
+    html: '<p>Así lo reconocés después. La PC de casa es donde aparecen los pedidos para el Excel.</p>',
+    botones: [
+      { texto: 'Celular', valor: 'Celular' },
+      { texto: 'PC oficina', valor: 'PC oficina' },
+      { texto: 'PC casa', valor: 'PC casa', clase: 'primario' },
+    ],
+  });
+  if (!equipo) return;
+  cargando(true);
+  try {
+    const s = await llamar('sesion.iniciar', { idToken: respuesta.credential, equipo }, { sinAuth: true });
+    guardarSesion(s);
+    if (equipo === 'PC casa') {
+      await llamar('sesion.marcarCasa', { esCasa: true });
+      s.esCasa = true; guardarSesion(s);
+    }
+    olvidarBloqueo();
+    await pedirBloqueo();
+  } catch (e) {
+    aviso(e.message, 'error');
+  } finally {
+    cargando(false);
+  }
+}
+
+// ---------- Bloqueo del equipo ----------
+
+async function pedirBloqueo() {
+  mostrarPantalla('bloqueo');
+  const texto = $('#bloqueo-texto');
+  const btn = $('#btn-desbloquear');
+  const salir = $('#btn-salir-bloqueo');
+  salir.classList.remove('oculto');
+  salir.onclick = async () => {
+    if (await confirmar('¿Salir de la cuenta en este equipo?', 'Después vas a tener que entrar de nuevo con Google.')) cerrarSesionLocal();
+  };
+
+  if (ES_LOCAL && localStorage.getItem('fa.sinbloqueo') === '1') return entrarALaApp();
+
+  if (!(await bloqueoDisponible())) {
+    texto.textContent = 'Este equipo no tiene bloqueo de pantalla. Configurá un PIN, patrón o huella (en la PC: Windows Hello) y volvé a abrir la app.';
+    btn.classList.add('oculto');
+    return;
+  }
+  btn.classList.remove('oculto');
+  if (!bloqueoConfigurado()) {
+    texto.textContent = 'Primera vez en este equipo: tocá el botón y confirmá con la huella, el PIN o Windows Hello. Desde ahora te lo va a pedir cada vez que abras la app.';
+    btn.textContent = 'Activar bloqueo';
+    btn.onclick = async () => {
+      try {
+        await configurarBloqueo();
+        entrarALaApp();
+      } catch {
+        aviso('No se pudo activar el bloqueo. Probá de nuevo.', 'error');
+      }
+    };
+    return;
+  }
+  texto.textContent = 'Desbloqueá con la huella, el PIN o Windows Hello de este equipo.';
+  btn.textContent = 'Desbloquear';
+  const intentar = async () => {
+    try {
+      if (await desbloquear()) entrarALaApp();
+    } catch {
+      // Cancelado: queda la pantalla con el botón para reintentar.
+    }
+  };
+  btn.onclick = intentar;
+  intentar();
+}
+
+function cerrarSesionLocal() {
+  borrarSesion();
+  olvidarBloqueo();
+  location.hash = '';
+  mostrarPantalla('entrar');
+  prepararGoogle();
+}
+
+// ---------- App ----------
+
+let appIniciada = false;
+async function entrarALaApp() {
+  estado.ocultoDesde = 0;
+  mostrarPantalla('app');
+  const s = sesionGuardada();
+  $('#barra-equipo').textContent = s ? s.equipo : 'General';
+  if (!appIniciada) {
+    appIniciada = true;
+    window.addEventListener('hashchange', mostrarRuta);
+    $('#btn-actualizar').onclick = async () => { await refrescarInicio(true); mostrarRuta(); };
+    $('#fab').onclick = () => {
+      const op = estado.filtroOp !== 'TODOS' ? estado.filtroOp : '';
+      const fecha = estado.diaElegido >= hoy() ? estado.diaElegido : hoy();
+      location.hash = `#/tarea?fecha=${fecha}${op ? '&op=' + op : ''}`;
+    };
+    setInterval(() => { if (!document.hidden && !$('#app').classList.contains('oculto')) refrescarInicio(); }, 60000);
+  }
+  await refrescarInicio();
+  if (!location.hash) location.hash = '#/agenda';
+  else mostrarRuta();
+}
+
+async function refrescarInicio(conAviso) {
+  try {
+    const r = await llamar('inicio');
+    estado.operarios = r.operarios;
+    estado.solicitudes = r.solicitudes;
+    $('#punto-operarios').textContent = r.solicitudes.length;
+    $('#punto-operarios').classList.toggle('oculto', !r.solicitudes.length);
+    $('#punto-cobros').textContent = r.pendientesDePago;
+    $('#punto-cobros').classList.toggle('oculto', !r.pendientesDePago);
+    await asegurarClientes(r.clientesVersion);
+    if (r.solicitudes.length && !location.hash.startsWith('#/operarios')) {
+      aviso(`Hay ${r.solicitudes.length} celular(es) esperando autorización (Operarios).`);
+    }
+    if (conAviso) aviso('Actualizado', 'ok');
+  } catch (e) {
+    if (e.codigo !== 'SESION_VENCIDA') aviso(e.message, 'error');
+  }
+}
+
+async function asegurarClientes(version) {
+  if (!estado.clientes.length) {
+    try {
+      const c = JSON.parse(localStorage.getItem('fa.clientes') || 'null');
+      if (c) { estado.clientes = c.clientes; estado.clientesVersion = c.version; }
+    } catch { /* sin caché */ }
+  }
+  if (version && version === estado.clientesVersion && estado.clientes.length) return;
+  const r = await llamar('clientes.listar');
+  estado.clientes = r.clientes;
+  estado.clientesVersion = r.version;
+  try { localStorage.setItem('fa.clientes', JSON.stringify({ version: r.version, clientes: r.clientes })); } catch { /* lleno */ }
+}
+
+function nombreOperario(id) {
+  if (id === DUENO) return 'Yo';
+  const o = estado.operarios.find((x) => x.id === id);
+  return o ? o.nombre : '?';
+}
+
+// ---------- Rutas ----------
+
+function mostrarRuta() {
+  const [ruta, query] = (location.hash.replace(/^#\//, '') || 'agenda').split('?');
+  const params = new URLSearchParams(query || '');
+  const partes = ruta.split('/');
+  $$('.pestanas a').forEach((a) => a.classList.toggle('activa', a.dataset.ruta === partes[0]));
+  $('#fab').classList.toggle('oculto', !['agenda', 'mis'].includes(partes[0]));
+  window.scrollTo(0, 0);
+  switch (partes[0]) {
+    case 'mis': return vistaMisTrabajos();
+    case 'operarios': return vistaOperarios();
+    case 'cobros': return vistaCobros();
+    case 'tarea': return vistaFormulario(partes[1] || null, params);
+    default: return vistaAgenda();
+  }
+}
+
+// ---------- Agenda (calendario por operario) ----------
+
+async function vistaAgenda() {
+  const c = $('#contenido');
+  if (!estado.mesVisto) {
+    const d = deIso(estado.diaElegido); estado.mesVisto = new Date(d.getFullYear(), d.getMonth(), 1, 12);
+  }
+  const m = estado.mesVisto;
+  const inicioGrilla = new Date(m); inicioGrilla.setDate(1 - ((m.getDay() + 6) % 7)); // lunes
+  const finGrilla = new Date(inicioGrilla); finGrilla.setDate(inicioGrilla.getDate() + 41);
+  c.innerHTML = `<div class="cal"><div class="cal-cab">
+      <button type="button" class="btn chico" id="mes-ant" aria-label="Mes anterior">‹</button>
+      <h2>${esc(nombreMes(m.getFullYear(), m.getMonth()))}</h2>
+      <button type="button" class="btn chico" id="mes-sig" aria-label="Mes siguiente">›</button></div>
+      <div class="cal-grilla" id="grilla"></div></div>
+    <div class="chips" id="chips"></div>
+    <div id="lista-dia"><p class="vacio">Cargando…</p></div>`;
+  $('#mes-ant').onclick = () => { estado.mesVisto = new Date(m.getFullYear(), m.getMonth() - 1, 1, 12); vistaAgenda(); };
+  $('#mes-sig').onclick = () => { estado.mesVisto = new Date(m.getFullYear(), m.getMonth() + 1, 1, 12); vistaAgenda(); };
+  dibujarChips();
+  dibujarGrilla(inicioGrilla, m.getMonth());
+  try {
+    cargando(true);
+    const r = await llamar('tareas.listar', { desde: iso(inicioGrilla), hasta: iso(finGrilla) });
+    estado.tareasMes = r.tareas;
+  } catch (e) {
+    aviso(e.message, 'error');
+  } finally { cargando(false); }
+  dibujarGrilla(inicioGrilla, m.getMonth());
+  dibujarDia();
+}
+
+function dibujarChips() {
+  const ops = [{ id: 'TODOS', nombre: 'Todos' }, ...estado.operarios.filter((o) => o.habilitado), { id: DUENO, nombre: 'Yo' }];
+  $('#chips').innerHTML = ops.map((o) =>
+    `<button type="button" class="chip ${estado.filtroOp === o.id ? 'activo' : ''}" data-op="${esc(o.id)}">${esc(o.nombre)}</button>`).join('');
+  $$('#chips .chip').forEach((b) => b.onclick = () => {
+    estado.filtroOp = b.dataset.op; dibujarChips();
+    const m = estado.mesVisto;
+    const ini = new Date(m); ini.setDate(1 - ((m.getDay() + 6) % 7));
+    dibujarGrilla(ini, m.getMonth()); dibujarDia();
+  });
+}
+
+function tareasVisibles(lista) {
+  return lista.filter((t) => (t.estado === 'PENDIENTE' || t.estado === 'HECHA') &&
+    (estado.filtroOp === 'TODOS' || t.operarioId === estado.filtroOp));
+}
+
+function dibujarGrilla(inicio, mes) {
+  const porDia = {};
+  tareasVisibles(estado.tareasMes).forEach((t) => { porDia[t.fecha] = (porDia[t.fecha] || 0) + 1; });
+  let html = ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((d) => `<div class="dsem">${d}</div>`).join('');
+  const d = new Date(inicio);
+  for (let i = 0; i < 42; i++) {
+    const s = iso(d);
+    const cls = ['cal-dia', d.getMonth() !== mes ? 'otro-mes' : '', s === hoy() ? 'hoy' : '',
+      s === estado.diaElegido ? 'elegido' : '', s < hoy() ? 'pasado' : ''].join(' ');
+    html += `<button type="button" class="${cls}" data-dia="${s}">${d.getDate()}${porDia[s] ? `<span class="cant">${porDia[s]}</span>` : ''}</button>`;
+    d.setDate(d.getDate() + 1);
+  }
+  $('#grilla').innerHTML = html;
+  $$('#grilla .cal-dia').forEach((b) => b.onclick = () => {
+    estado.diaElegido = b.dataset.dia;
+    const dd = deIso(b.dataset.dia);
+    if (dd.getMonth() !== estado.mesVisto.getMonth()) { estado.mesVisto = new Date(dd.getFullYear(), dd.getMonth(), 1, 12); return vistaAgenda(); }
+    $$('#grilla .cal-dia').forEach((x) => x.classList.toggle('elegido', x === b));
+    dibujarDia();
+  });
+}
+
+function dibujarDia() {
+  const dia = estado.diaElegido;
+  const lista = estado.tareasMes.filter((t) => t.fecha === dia &&
+    t.estado !== 'BORRADA' && (estado.filtroOp === 'TODOS' || t.operarioId === estado.filtroOp));
+  const cont = $('#lista-dia');
+  let html = `<h2 class="dia">${esc(fechaLinda(dia))}</h2>`;
+  if (!lista.length) {
+    html += `<p class="vacio">No hay tareas${estado.filtroOp !== 'TODOS' ? ' para ' + esc(nombreOperario(estado.filtroOp)) : ''} este día.</p>`;
+  } else {
+    const grupos = {};
+    lista.forEach((t) => { (grupos[t.operarioId] = grupos[t.operarioId] || []).push(t); });
+    const orden = [...estado.operarios.map((o) => o.id), DUENO].filter((id) => grupos[id]);
+    orden.forEach((id) => {
+      html += `<h3 class="grupo">${esc(id === DUENO ? 'Mis trabajos' : nombreOperario(id))}</h3>`;
+      html += grupos[id].map((t) => tarjetaTarea(t)).join('');
+    });
+  }
+  cont.innerHTML = html;
+  conectarAcciones(cont, () => vistaAgenda());
+}
+
+// ---------- Tarjeta de tarea ----------
+
+function esAtrasada(t) {
+  if (t.estado !== 'PENDIENTE') return false;
+  if (t.fecha < hoy()) return true;
+  if (t.fecha > hoy() || !t.horario) return false;
+  const ahora = new Date();
+  const hm = String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0');
+  return t.horario < hm;
+}
+
+function tarjetaTarea(t, { conDueno = true } = {}) {
+  const atrasada = esAtrasada(t);
+  const titulo = t.tipo === 'MANUAL' ? t.titulo : (t.nombre || t.direccion);
+  const sub = [];
+  if (t.tipo === 'MANUAL' && (t.nombre || t.direccion)) sub.push(t.nombre === t.direccion ? t.nombre : [t.nombre, t.direccion].filter(Boolean).join(' — '));
+  else if (t.direccion && t.direccion !== t.nombre) sub.push(t.direccion);
+  if (t.tipo === 'AVISO' && t.detalleAviso) sub.push('Aviso: ' + t.detalleAviso);
+  if (t.nota) sub.push('Nota: ' + t.nota);
+
+  const marcas = [];
+  if (t.clienteTipo === 'CONSORCIO' || t.clienteTipo === 'SERVICIO') marcas.push(`<span class="marca">${t.clienteTipo === 'CONSORCIO' ? 'Consorcio' : 'Servicio'}</span>`);
+  if (t.conPlanilla) marcas.push('<span class="marca">Con planilla</span>');
+  if (t.seCobra) marcas.push(`<span class="marca">Cobrar ${esc(plata(t.monto))} · ${t.comprobante === 'RECIBO' ? 'Recibo' : 'Factura'}</span>`);
+  if (t.aviso === 'MANO') marcas.push(`<span class="marca amarillo">Aviso a mano: ${esc(t.avisoProximo)}</span>`);
+  if (t.aviso === 'IMPRESO') marcas.push('<span class="marca rojo">Dejar aviso IMPRESO</span>');
+  if (t.estado === 'HECHA') {
+    if (t.seCobra) marcas.push(t.abono === 'SI' ? '<span class="marca verde">Abonó</span>' : '<span class="marca rojo">No abonó</span>');
+    if (t.aviso !== 'NO') marcas.push(t.avisoEntregado === 'SI' ? '<span class="marca verde">Aviso entregado</span>' : '<span class="marca rojo">Aviso NO entregado</span>');
+    if (t.tipo === 'AVISO') {
+      marcas.push(t.entregaAviso === 'FOTO'
+        ? `<span class="marca verde">Aviso entregado · <a href="https://drive.google.com/file/d/${encodeURIComponent(t.fotoAvisoId)}/view" target="_blank" rel="noopener">ver foto</a></span>`
+        : '<span class="marca verde">Aviso entregado en mano</span>');
+    }
+    if (t.planillaUsada) marcas.push('<span class="marca verde">Planilla usada</span>');
+    if (t.hechaEn) marcas.push(`<span class="marca">Marcada ${esc(horaDe(t.hechaEn))}</span>`);
+  }
+  if (t.estado === 'PASADA') marcas.push(`<span class="marca">Pasada al ${esc(fechaCorta(t.pasadaA))}</span>`);
+
+  const estadoTxt = atrasada ? 'Atrasada' : ESTADOS[t.estado];
+  const acciones = [];
+  if (t.estado === 'PENDIENTE') {
+    if (t.operarioId === DUENO && conDueno) acciones.push(`<button type="button" class="btn verde chico" data-acc="completar" data-id="${t.id}">✓ Completada</button>`);
+    acciones.push(`<button type="button" class="btn chico" data-acc="editar" data-id="${t.id}">✎ Editar</button>`);
+    acciones.push(`<button type="button" class="btn chico" data-acc="pasar" data-id="${t.id}">→ Pasar</button>`);
+    acciones.push(`<button type="button" class="btn chico peligro" data-acc="borrar" data-id="${t.id}">🗑 Borrar</button>`);
+  }
+  return `<article class="tarea ${t.estado} ${atrasada ? 'atrasada' : ''}">
+    <div class="fila1"><span class="hora">${esc(t.horario || 'Sin horario')}</span>
+      <span class="tipo">${esc(TIPOS[t.tipo])}</span>
+      <span class="estado ${atrasada ? 'atrasada' : t.estado}">${esc(estadoTxt)}</span></div>
+    <div class="titulo">${esc(titulo || '(sin cliente)')}</div>
+    ${sub.map((x) => `<div class="detalle">${esc(x)}</div>`).join('')}
+    ${marcas.length ? `<div class="marcas">${marcas.join('')}</div>` : ''}
+    ${acciones.length ? `<div class="acciones">${acciones.join('')}</div>` : ''}
+  </article>`;
+}
+
+function buscarTarea(id) {
+  return estado.tareasMes.find((t) => t.id === id) || (estado.misTareas || []).find((t) => t.id === id);
+}
+
+function conectarAcciones(raiz, recargar) {
+  $$('button[data-acc]', raiz).forEach((b) => b.onclick = async () => {
+    const t = buscarTarea(b.dataset.id);
+    if (!t) return;
+    const acc = b.dataset.acc;
+    if (acc === 'editar') { location.hash = '#/tarea/' + t.id; return; }
+    if (acc === 'borrar') {
+      if (!(await confirmar('¿Borrar esta tarea?', (t.titulo || t.nombre || t.direccion) + ' — ' + fechaCorta(t.fecha), 'Sí, borrar', 'No'))) return;
+      return ejecutar(() => llamar('tareas.borrar', { id: t.id }), 'Tarea borrada', recargar);
+    }
+    if (acc === 'pasar') {
+      const fecha = await elegirFechaPasar(t);
+      if (!fecha) return;
+      return ejecutar(() => llamar('tareas.pasar', { id: t.id, fecha, nuevaId: crypto.randomUUID() }),
+        'Tarea pasada al ' + fechaCorta(fecha), recargar);
+    }
+    if (acc === 'completar') {
+      const datos = await preguntarCompletar(t);
+      if (!datos) return;
+      return ejecutar(() => llamar('tareas.completar', { id: t.id, ...datos }), 'Tarea completada', recargar);
+    }
+  });
+}
+
+async function ejecutar(fn, textoOk, recargar) {
+  cargando(true);
+  try {
+    await fn();
+    aviso(textoOk, 'ok');
+    refrescarInicio();
+    if (recargar) await recargar();
+  } catch (e) {
+    aviso(e.message, 'error');
+  } finally { cargando(false); }
+}
+
+async function elegirFechaPasar(t) {
+  const manana = sumarDias(hoy(), 1);
+  const r = await dialogo({
+    titulo: 'Pasar tarea: ¿mañana u otro día?',
+    html: `<div class="campo oculto" id="otro-dia"><label for="f-pasar">Fecha nueva</label>
+      <input type="date" id="f-pasar" min="${hoy()}" value="${sumarDias(manana, 1)}"></div>`,
+    botones: [
+      { texto: 'Cancelar', valor: null },
+      {
+        texto: 'Otro día', validar: (d) => {
+          const box = $('#otro-dia', d);
+          if (box.classList.contains('oculto')) { box.classList.remove('oculto'); $('#f-pasar', d).focus(); return false; }
+          const v = $('#f-pasar', d).value;
+          if (!v || v < hoy()) { aviso('Elegí una fecha de hoy en adelante', 'error'); return false; }
+          if (v === t.fecha) { aviso('Es la misma fecha que ya tiene', 'error'); return false; }
+          return v;
+        },
+      },
+      { texto: 'Mañana', valor: manana, clase: 'primario' },
+    ],
+  });
+  if (r === manana && manana === t.fecha) { aviso('La tarea ya es para mañana', 'error'); return null; }
+  return r;
+}
+
+/** Preguntas al completar una tarea propia (Mis trabajos). */
+async function preguntarCompletar(t) {
+  const datos = {};
+  if (t.seCobra) {
+    const a = await dialogo({ titulo: `¿Abonó ${plata(t.monto)}?`, botones: [{ texto: 'No abonó', valor: 'NO' }, { texto: 'Sí, abonó', valor: 'SI', clase: 'verde' }] });
+    if (!a) return null; datos.abono = a;
+  }
+  if (t.aviso !== 'NO') {
+    const a = await dialogo({ titulo: '¿Entregaste el aviso del mes que viene?', botones: [{ texto: 'No', valor: 'NO' }, { texto: 'Sí', valor: 'SI', clase: 'verde' }] });
+    if (!a) return null; datos.avisoEntregado = a;
+  }
+  if (t.tipo === 'AVISO') {
+    const r = await dialogo({
+      titulo: '¿Cómo entregaste el aviso?',
+      html: `<p>${esc(t.detalleAviso)}</p><div class="campo"><label for="foto-aviso">Foto del aviso entregado</label>
+        <input type="file" id="foto-aviso" accept="image/*" capture="environment"></div>`,
+      botones: [
+        { texto: 'Cancelar', valor: null },
+        { texto: 'Entregado en mano', valor: { entregaAviso: 'MANO' } },
+        {
+          texto: 'Subir foto', clase: 'verde', validar: (d) => {
+            const f = $('#foto-aviso', d).files[0];
+            if (!f) { aviso('Elegí o sacá la foto primero', 'error'); return false; }
+            return { entregaAviso: 'FOTO', archivo: f };
+          },
+        },
+      ],
+    });
+    if (!r) return null;
+    datos.entregaAviso = r.entregaAviso;
+    if (r.archivo) datos.foto = await achicarFoto(r.archivo);
+  }
+  datos.hechaEn = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().substring(0, 19);
+  return datos;
+}
+
+/** Achica la foto a 1600 px como máximo y la pasa a JPEG (base64). */
+function achicarFoto(archivo) {
+  return new Promise((ok, mal) => {
+    const img = new Image();
+    img.onload = () => {
+      const max = 1600;
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(img.src);
+      ok({ base64: cv.toDataURL('image/jpeg', 0.8).split(',')[1], tipo: 'image/jpeg' });
+    };
+    img.onerror = () => mal(new Error('No se pudo leer la foto'));
+    img.src = URL.createObjectURL(archivo);
+  });
+}
+
+// ---------- Mis trabajos ----------
+
+async function vistaMisTrabajos() {
+  const c = $('#contenido');
+  c.innerHTML = '<p class="vacio">Cargando…</p>';
+  try {
+    cargando(true);
+    const r = await llamar('tareas.listar', { operarioId: DUENO, desde: sumarDias(hoy(), -7) });
+    estado.misTareas = r.tareas.filter((t) => t.estado !== 'BORRADA');
+  } catch (e) {
+    c.innerHTML = `<p class="vacio">${esc(e.message)}</p>`; return;
+  } finally { cargando(false); }
+  const pend = estado.misTareas.filter((t) => t.estado === 'PENDIENTE');
+  const hechas = estado.misTareas.filter((t) => t.estado !== 'PENDIENTE').reverse();
+  let html = '<h2 class="dia">Mis trabajos</h2>';
+  if (!pend.length) html += '<p class="vacio">No tenés tareas pendientes. Tocá "+ Tarea" para agregar una.</p>';
+  let ultimaFecha = '';
+  pend.forEach((t) => {
+    if (t.fecha !== ultimaFecha) { html += `<h3 class="grupo">${esc(fechaLinda(t.fecha))}</h3>`; ultimaFecha = t.fecha; }
+    html += tarjetaTarea(t);
+  });
+  if (hechas.length) {
+    html += '<h3 class="grupo">Últimos 7 días</h3>' + hechas.map((t) => tarjetaTarea(t)).join('');
+  }
+  c.innerHTML = html;
+  conectarAcciones(c, vistaMisTrabajos);
+}
+
+// ---------- Formulario de tarea ----------
+
+function buscarClientes(texto) {
+  const q = normalizar(texto);
+  if (q.length < 2) return [];
+  const palabras = q.split(' ');
+  const res = estado.clientes.filter((c) => {
+    const h = normalizar(c.nombre + ' ' + c.direccion);
+    return palabras.every((p) => h.includes(p));
+  });
+  // Consorcios arriba, después servicios; dentro, los que empiezan con lo buscado primero.
+  res.sort((a, b) => {
+    if (a.tipo !== b.tipo) return a.tipo === 'CONSORCIO' ? -1 : 1;
+    const pa = normalizar(a.nombre).startsWith(q) ? 0 : 1, pb = normalizar(b.nombre).startsWith(q) ? 0 : 1;
+    return pa - pb;
+  });
+  return res.slice(0, 30);
+}
+
+async function vistaFormulario(id, params) {
+  const c = $('#contenido');
+  let t = null;
+  if (id) {
+    t = buscarTarea(id);
+    if (!t) {
+      try {
+        const r = await llamar('tareas.listar', {});
+        t = r.tareas.find((x) => x.id === id);
+      } catch (e) { aviso(e.message, 'error'); }
+    }
+    if (!t) { c.innerHTML = '<p class="vacio">No se encontró la tarea.</p>'; return; }
+    if (t.estado !== 'PENDIENTE') { c.innerHTML = '<p class="vacio">Solo se pueden editar tareas pendientes.</p>'; return; }
+  }
+  const v = t || {
+    fecha: params.get('fecha') || hoy(), operarioId: params.get('op') || '', tipo: 'FUMIGACION', horario: '',
+    clienteId: '', clienteTipo: 'MANUAL', nombre: '', direccion: '', conPlanilla: false, seCobra: false, monto: null,
+    comprobante: '', aviso: 'NO', avisoProximo: '', nota: '', detalleAviso: '', titulo: '',
+  };
+  let cliente = v.clienteId ? (estado.clientes.find((x) => x.id === v.clienteId) ||
+    { id: v.clienteId, tipo: v.clienteTipo, nombre: v.nombre, direccion: v.direccion, importe: v.monto, recibo: v.comprobante === 'RECIBO' }) : null;
+  let manual = !v.clienteId && !!(v.nombre || v.direccion);
+
+  const opciones = [...estado.operarios.filter((o) => o.habilitado || o.id === v.operarioId), { id: DUENO, nombre: 'Yo (Mis trabajos)' }];
+  const [proxFecha, proxHora] = (() => {
+    const m = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}:\d{2})$/.exec(v.avisoProximo || '');
+    return m ? [`${m[3]}-${m[2]}-${m[1]}`, m[4]] : ['', ''];
+  })();
+
+  c.innerHTML = `<h2 class="dia">${t ? 'Editar tarea' : 'Nueva tarea'}</h2>
+  <form id="form-tarea" class="panel" novalidate>
+    <div class="fila-2">
+      <div class="campo"><label for="f-op">Para</label>
+        <select id="f-op" required><option value="">Elegí…</option>${opciones.map((o) =>
+          `<option value="${esc(o.id)}" ${o.id === v.operarioId ? 'selected' : ''}>${esc(o.nombre)}</option>`).join('')}</select></div>
+      <div class="campo"><label for="f-fecha">Día</label>
+        <input type="date" id="f-fecha" min="${hoy()}" value="${esc(v.fecha)}" required></div>
+    </div>
+    <div class="campo"><span class="etiqueta">Tipo de tarea</span><div class="segmentos" id="f-tipo">
+      ${Object.entries(TIPOS).map(([k, n]) => `<label><input type="radio" name="tipo" value="${k}" ${v.tipo === k ? 'checked' : ''}>${n}</label>`).join('')}
+    </div></div>
+    <div class="campo" data-solo="MANUAL"><label for="f-titulo">¿Qué hay que hacer?</label>
+      <input type="text" id="f-titulo" maxlength="120" placeholder="Ej.: Comprar veneno en el depósito" value="${esc(v.titulo)}"></div>
+    <div class="campo"><label for="f-buscar">Cliente <span class="ayuda" data-solo="MANUAL">(opcional)</span></label>
+      <div id="cliente-box"></div></div>
+    <div class="campo" data-solo="AVISO"><label for="f-detalle-aviso">Detalles del aviso</label>
+      <textarea id="f-detalle-aviso" maxlength="500" placeholder="Qué aviso es, a quién se entrega, fecha y hora del servicio…">${esc(v.detalleAviso)}</textarea></div>
+    <div class="campo"><span class="etiqueta">Horario</span>
+      <div class="fila-2"><input type="time" id="f-hora" value="${esc(v.horario)}" aria-label="Horario">
+      <label class="check"><input type="checkbox" id="f-sinhora" ${!v.horario && (t ? (v.sinHorario || v.tipo !== 'FUMIGACION') : false) ? 'checked' : ''}> Sin horario</label></div>
+      <div class="ayuda" id="hora-falta" style="color:var(--rojo);font-weight:600"></div></div>
+    <div class="campo" data-solo="FUMIGACION"><label class="check"><input type="checkbox" id="f-planilla" ${v.conPlanilla ? 'checked' : ''}> Con planilla de control</label></div>
+    <div class="campo"><span class="etiqueta">¿Se cobra?</span><div class="segmentos">
+      <label><input type="radio" name="cobra" value="NO" ${t && !v.seCobra ? 'checked' : ''}>No se cobra</label>
+      <label><input type="radio" name="cobra" value="SI" ${t && v.seCobra ? 'checked' : ''}>Sí, se cobra</label></div>
+      <div class="ayuda" id="cobra-falta" style="color:var(--rojo);font-weight:600"></div></div>
+    <div id="cobro-box" class="fila-2">
+      <div class="campo"><label for="f-monto">Monto ($)</label>
+        <input type="number" id="f-monto" min="0" step="1" inputmode="numeric" value="${v.monto != null ? esc(v.monto) : ''}"></div>
+      <div class="campo"><span class="etiqueta">¿Recibo o factura?</span><div class="segmentos">
+        <label><input type="radio" name="comp" value="RECIBO" ${v.comprobante === 'RECIBO' ? 'checked' : ''}>Recibo</label>
+        <label><input type="radio" name="comp" value="FACTURA" ${v.comprobante === 'FACTURA' ? 'checked' : ''}>Factura</label></div></div>
+    </div>
+    <div id="aviso-box">
+      <div class="campo"><span class="etiqueta">¿Se deja aviso del mes siguiente?</span><div class="segmentos">
+        <label><input type="radio" name="aviso" value="NO" ${v.aviso === 'NO' ? 'checked' : ''}>No</label>
+        <label><input type="radio" name="aviso" value="MANO" ${v.aviso === 'MANO' ? 'checked' : ''}>A mano</label>
+        <label><input type="radio" name="aviso" value="IMPRESO" ${v.aviso === 'IMPRESO' ? 'checked' : ''}>Impreso</label></div>
+        <div class="ayuda" id="aviso-ayuda"></div></div>
+      <div class="fila-2" id="aviso-mano">
+        <div class="campo"><label for="f-prox-fecha">Próximo servicio: día</label><input type="date" id="f-prox-fecha" value="${esc(proxFecha)}"></div>
+        <div class="campo"><label for="f-prox-hora">Hora</label><input type="time" id="f-prox-hora" value="${esc(proxHora)}"></div>
+      </div>
+    </div>
+    <div class="campo"><label for="f-nota">Nota (opcional)</label>
+      <textarea id="f-nota" maxlength="500">${esc(v.nota)}</textarea></div>
+    <div class="botonera">
+      <button type="button" class="btn" id="f-cancelar">Cancelar</button>
+      <button type="submit" class="btn primario" id="btn-guardar">${t ? 'Guardar cambios' : 'Guardar tarea'}</button>
+    </div>
+  </form>`;
+
+  const form = $('#form-tarea');
+  const tipoSel = () => form.querySelector('input[name=tipo]:checked').value;
+  const cobraRespondido = () => !!form.querySelector('input[name=cobra]:checked');
+  const cobra = () => cobraRespondido() && form.querySelector('input[name=cobra]:checked').value === 'SI';
+  const tipoCliente = () => (cliente ? cliente.tipo : (manual && $('#f-cat') ? $('#f-cat').value : 'MANUAL'));
+  const tieneCliente = () => ['CONSORCIO', 'SERVICIO'].includes(tipoCliente());
+  const avisoSel = () => form.querySelector('input[name=aviso]:checked').value;
+  const esConsorcio = () => (cliente ? cliente.tipo : (manual ? $('#f-cat') && $('#f-cat').value : '')) === 'CONSORCIO';
+
+  function dibujarCliente() {
+    const box = $('#cliente-box');
+    if (cliente) {
+      box.innerHTML = `<div class="cliente-elegido"><div><strong>${esc(cliente.nombre)}</strong>
+        ${cliente.direccion !== cliente.nombre ? `<br><small>${esc(cliente.direccion)}</small>` : ''}
+        <br><small>${cliente.tipo === 'CONSORCIO' ? 'Consorcio' : 'Servicio'}${cliente.importe != null ? ' · ' + esc(plata(cliente.importe)) : ''}${cliente.recibo ? ' · RECIBO' : ''}</small></div>
+        <button type="button" class="btn chico" id="cli-cambiar">Cambiar</button></div>`;
+      $('#cli-cambiar').onclick = () => { cliente = null; manual = false; dibujarCliente(); actualizar(); $('#f-buscar').focus(); };
+      return;
+    }
+    if (manual) {
+      box.innerHTML = `<div class="fila-2">
+        <input type="text" id="f-nombre" placeholder="Nombre / razón social" value="${esc(v.nombre)}" aria-label="Nombre">
+        <input type="text" id="f-direccion" placeholder="Dirección" value="${esc(v.direccion)}" aria-label="Dirección"></div>
+        <div class="fila-2" style="margin-top:.5rem"><select id="f-cat" aria-label="Tipo de cliente">
+          <option value="MANUAL" ${v.clienteTipo === 'MANUAL' ? 'selected' : ''}>Otro</option>
+          <option value="CONSORCIO" ${v.clienteTipo === 'CONSORCIO' ? 'selected' : ''}>Consorcio</option>
+          <option value="SERVICIO" ${v.clienteTipo === 'SERVICIO' ? 'selected' : ''}>Servicio</option></select>
+        <button type="button" class="btn chico" id="cli-buscar">Buscar en la lista</button></div>`;
+      $('#cli-buscar').onclick = () => { manual = false; dibujarCliente(); actualizar(); };
+      $('#f-cat').onchange = actualizar;
+      return;
+    }
+    box.innerHTML = `<div class="buscador"><input type="text" id="f-buscar" autocomplete="off"
+        placeholder="Escribí calle, número o nombre…" aria-label="Buscar cliente">
+      <div class="sugerencias oculto" id="sug"></div></div>
+      <button type="button" class="btn chico" id="cli-manual" style="margin-top:.5rem">Cargar a mano (no está en la lista)</button>`;
+    const inp = $('#f-buscar'), sug = $('#sug');
+    let lista = [];
+    const elegir = (cl) => {
+      cliente = cl; manual = false;
+      // Precarga monto y recibo/factura desde la hoja.
+      if (cl.importe != null) $('#f-monto').value = cl.importe;
+      const comp = form.querySelector(`input[name=comp][value=${cl.recibo ? 'RECIBO' : 'FACTURA'}]`);
+      if (comp) comp.checked = true;
+      dibujarCliente(); actualizar();
+    };
+    inp.oninput = () => {
+      lista = buscarClientes(inp.value);
+      if (!lista.length) { sug.innerHTML = inp.value.length >= 2 ? '<div class="sec">Sin resultados — usá "Cargar a mano"</div>' : ''; sug.classList.toggle('oculto', inp.value.length < 2); return; }
+      let html = '', sec = '';
+      lista.forEach((cl, i) => {
+        if (cl.tipo !== sec) { sec = cl.tipo; html += `<div class="sec">${sec === 'CONSORCIO' ? 'Consorcios' : 'Servicios'}</div>`; }
+        html += `<button type="button" data-i="${i}"><strong>${esc(cl.nombre)}</strong>${cl.direccion !== cl.nombre ? ' — ' + esc(cl.direccion) : ''}
+          <br><small>${cl.importe != null ? esc(plata(cl.importe)) : 'sin importe'}${cl.recibo ? ' · RECIBO' : ''}</small></button>`;
+      });
+      sug.innerHTML = html; sug.classList.remove('oculto');
+    };
+    sug.onclick = (e) => { const b = e.target.closest('button[data-i]'); if (b) elegir(lista[Number(b.dataset.i)]); };
+    inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); if (lista[0]) elegir(lista[0]); } };
+    $('#cli-manual').onclick = () => { manual = true; v.nombre = inp.value; dibujarCliente(); actualizar(); };
+  }
+
+  function actualizar() {
+    const tipo = tipoSel();
+    $$('[data-solo]', form).forEach((el) => el.classList.toggle('oculto', el.dataset.solo !== tipo));
+    // Fumigación: horario puntual o "Sin horario", sí o sí. Hasta elegir, no se puede guardar.
+    const faltaHora = tipo === 'FUMIGACION' && !$('#f-hora').value && !$('#f-sinhora').checked;
+    $('#hora-falta').textContent = faltaHora ? 'Falta elegir: un horario o "Sin horario".' : '';
+    // Consorcio o servicio: "¿Se cobra?" hay que contestarlo sí o sí.
+    // Lo mismo en la tarea manual ("Otra tarea").
+    const faltaCobra = (tieneCliente() || tipo === 'MANUAL') && !cobraRespondido();
+    // Si se cobra, sin valor no se carga.
+    const faltaMonto = cobra() && !(Number($('#f-monto').value) > 0);
+    $('#cobra-falta').textContent = faltaCobra ? 'Falta responder: ¿se cobra o no?' : faltaMonto ? 'Falta completar el valor a cobrar.' : '';
+    $('#btn-guardar').disabled = faltaHora || faltaCobra || faltaMonto;
+    $('#btn-guardar').title = faltaHora ? 'Falta elegir el horario o "Sin horario"' : faltaCobra ? 'Falta responder si se cobra' : faltaMonto ? 'Falta el valor a cobrar' : '';
+    $('#cobro-box').classList.toggle('oculto', !cobra());
+    const cons = esConsorcio();
+    $('#aviso-box').classList.toggle('oculto', !cons);
+    $('#aviso-mano').classList.toggle('oculto', avisoSel() !== 'MANO');
+    $('#aviso-ayuda').textContent = avisoSel() === 'MANO' ? 'El operario lo ve resaltado con la fecha y hora que pongas.'
+      : avisoSel() === 'IMPRESO' ? 'El operario lo ve en rojo y resaltado.' : '';
+  }
+
+  // Horario y "Sin horario" se excluyen: elegir uno borra el otro.
+  $('#f-hora').addEventListener('input', () => { if ($('#f-hora').value) $('#f-sinhora').checked = false; actualizar(); });
+  $('#f-monto').addEventListener('input', actualizar);
+  form.addEventListener('change', (e) => {
+    if (e.target.id === 'f-sinhora' && e.target.checked) $('#f-hora').value = '';
+    if (e.target.name === 'cobra' && cobra()) {
+      // Al decir "Sí", precarga monto y comprobante si hay cliente de la hoja.
+      if (cliente && cliente.importe != null && !$('#f-monto').value) $('#f-monto').value = cliente.importe;
+      if (!form.querySelector('input[name=comp]:checked')) {
+        const comp = form.querySelector(`input[name=comp][value=${cliente && cliente.recibo ? 'RECIBO' : 'FACTURA'}]`);
+        if (comp) comp.checked = true;
+      }
+    }
+    if (e.target.name === 'tipo' && e.target.value === 'COBRAR' && !cobra()) {
+      form.querySelector('input[name=cobra][value=SI]').checked = true;
+      form.dispatchEvent(new Event('change'));
+      if (cliente && cliente.importe != null && !$('#f-monto').value) $('#f-monto').value = cliente.importe;
+    }
+    actualizar();
+  });
+  $('#f-cancelar').onclick = () => history.back();
+  dibujarCliente();
+  actualizar();
+
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const tipo = tipoSel();
+    const d = {
+      fecha: $('#f-fecha').value, operarioId: $('#f-op').value, tipo,
+      horario: $('#f-sinhora').checked ? '' : $('#f-hora').value,
+      sinHorario: $('#f-sinhora').checked || (tipo !== 'FUMIGACION' && !$('#f-hora').value),
+      nota: $('#f-nota').value.trim(),
+      conPlanilla: tipo === 'FUMIGACION' && $('#f-planilla').checked,
+      seCobra: cobra(),
+      titulo: tipo === 'MANUAL' ? $('#f-titulo').value.trim() : '',
+      detalleAviso: tipo === 'AVISO' ? $('#f-detalle-aviso').value.trim() : '',
+    };
+    if (cliente) {
+      Object.assign(d, { clienteId: cliente.id, clienteTipo: cliente.tipo, nombre: cliente.nombre, direccion: cliente.direccion });
+    } else if (manual) {
+      Object.assign(d, { clienteId: '', clienteTipo: $('#f-cat').value, nombre: $('#f-nombre').value.trim(), direccion: $('#f-direccion').value.trim() });
+    } else {
+      Object.assign(d, { clienteId: '', clienteTipo: 'MANUAL', nombre: '', direccion: '' });
+    }
+    if (d.seCobra) {
+      d.monto = $('#f-monto').value === '' ? null : Number($('#f-monto').value);
+      const comp = form.querySelector('input[name=comp]:checked');
+      d.comprobante = comp ? comp.value : '';
+    } else { d.monto = null; d.comprobante = ''; }
+    d.aviso = d.clienteTipo === 'CONSORCIO' ? avisoSel() : 'NO';
+    d.avisoProximo = '';
+    if (d.aviso === 'MANO') {
+      const f = $('#f-prox-fecha').value, h = $('#f-prox-hora').value;
+      if (!f || !h) return aviso('Poné día y hora del próximo servicio para el aviso a mano', 'error');
+      d.avisoProximo = `${fechaCorta(f)} ${h}`;
+    }
+    // Controles antes de mandar (el backend también controla).
+    if (!d.operarioId) return aviso('Elegí para quién es la tarea', 'error');
+    if (!d.fecha || d.fecha < hoy()) return aviso('Elegí un día de hoy en adelante', 'error');
+    if (tipo === 'FUMIGACION' && !d.horario && !d.sinHorario) return aviso('Falta elegir: un horario o "Sin horario"', 'error');
+    if ((['CONSORCIO', 'SERVICIO'].includes(d.clienteTipo) || tipo === 'MANUAL') && !cobraRespondido()) return aviso('Falta responder si se cobra', 'error');
+    if (d.seCobra && !(d.monto > 0)) return aviso('Falta completar el valor a cobrar', 'error');
+    if (tipo === 'MANUAL' && !d.titulo) return aviso('Escribí qué hay que hacer', 'error');
+    if (tipo !== 'MANUAL' && !d.nombre && !d.direccion) return aviso('Elegí un cliente o cargalo a mano', 'error');
+    if (tipo === 'AVISO' && !d.detalleAviso) return aviso('Cargá los detalles del aviso', 'error');
+    if (d.seCobra && (d.monto == null || isNaN(d.monto))) return aviso('Poné el monto a cobrar', 'error');
+    if (d.seCobra && !d.comprobante) return aviso('Elegí recibo o factura', 'error');
+
+    cargando(true);
+    try {
+      if (t) {
+        await llamar('tareas.editar', { id: t.id, cambios: d });
+        aviso('Cambios guardados', 'ok');
+      } else {
+        await llamar('tareas.crear', { id: crypto.randomUUID(), ...d });
+        aviso('Tarea guardada', 'ok');
+      }
+      estado.diaElegido = d.fecha;
+      const dd = deIso(d.fecha); estado.mesVisto = new Date(dd.getFullYear(), dd.getMonth(), 1, 12);
+      location.hash = d.operarioId === DUENO ? '#/mis' : '#/agenda';
+    } catch (err) {
+      aviso(err.message, 'error');
+    } finally { cargando(false); }
+  };
+}
+
+// ---------- Operarios ----------
+
+async function vistaOperarios() {
+  const c = $('#contenido');
+  if (!c.querySelector('.grilla-op')) c.innerHTML = '<p class="vacio">Cargando…</p>';
+  cargando(true);
+  await refrescarInicio();
+  cargando(false);
+  let sesiones = [];
+  try { sesiones = await llamar('sesiones.listar'); } catch { /* sigue */ }
+  const yo = sesionGuardada() || {};
+  let html = '';
+  estado.solicitudes.forEach((s) => {
+    const op = estado.operarios.find((o) => o.id === s.operarioId);
+    html += `<div class="solicitud"><strong>Nuevo celular (${esc(s.modelo)}) quiere entrar como ${esc(s.operarioNombre)}</strong>
+      <div class="ayuda" style="color:inherit">Pedido: ${esc(fechaCorta(s.solicitadoEn.substring(0, 10)))} ${esc(horaDe(s.solicitadoEn))}
+      ${op && op.dispositivoEstado === 'AUTORIZADO' ? ' · Si lo autorizás, se desactiva el celular anterior (' + esc(op.modelo) + ').' : ''}</div>
+      <div class="acciones"><button type="button" class="btn verde" data-sol="${esc(s.id)}" data-ok="1">Autorizar</button>
+      <button type="button" class="btn peligro" data-sol="${esc(s.id)}" data-ok="0">Rechazar</button></div></div>`;
+  });
+  html += '<h2 class="dia">Operarios</h2><div class="grilla-op">';
+  estado.operarios.forEach((o) => {
+    const est = { AUTORIZADO: 'Celular autorizado', SIN_CELULAR: 'Sin celular todavía', DESACTIVADO: 'Celular desactivado', PENDIENTE: 'Esperando autorización' }[o.dispositivoEstado] || o.dispositivoEstado;
+    html += `<div class="op ${o.habilitado ? '' : 'inhabilitado'}"><h3>${esc(o.nombre)}${o.habilitado ? '' : ' (inhabilitado)'}</h3>
+      <div class="dato">Celular: ${esc(o.modelo || '—')} · ${esc(est)}</div>
+      <div class="dato">Última sincronización: ${o.ultimaSync ? esc(fechaCorta(o.ultimaSync.substring(0, 10)) + ' ' + horaDe(o.ultimaSync)) : '—'}</div>
+      <div class="acciones" style="display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.6rem">
+        <button type="button" class="btn chico" data-ren="${esc(o.id)}">Editar nombre</button>
+        <button type="button" class="btn chico ${o.habilitado ? 'peligro' : 'verde'}" data-hab="${esc(o.id)}">${o.habilitado ? 'Inhabilitar' : 'Habilitar'}</button>
+      </div></div>`;
+  });
+  html += '</div>';
+  html += `<h2 class="dia">Equipos con tu sesión abierta</h2><div class="panel">${sesiones.map((s) =>
+    `<div style="display:flex;align-items:center;gap:.5rem;padding:.4rem 0;border-bottom:1px solid var(--borde)">
+      <div style="flex:1"><strong>${esc(s.equipo)}</strong>${s.id === yo.sesionId ? ' (este equipo)' : ''}${s.esCasa ? ' · PC de casa' : ''}
+      <br><small class="ayuda">Último uso: ${esc(fechaCorta(s.ultimoUso.substring(0, 10)) + ' ' + horaDe(s.ultimoUso))}</small></div>
+      <button type="button" class="btn chico peligro" data-ses="${esc(s.id)}">${s.id === yo.sesionId ? 'Salir' : 'Cerrar sesión'}</button></div>`).join('') || '<p class="vacio">—</p>'}
+    <label class="check" style="margin-top:.6rem"><input type="checkbox" id="es-casa" ${yo.esCasa ? 'checked' : ''}> Este equipo es la PC de casa (ahí aparecen los pedidos para el Excel)</label>
+    <p class="ayuda">Versión de la app: ${esc(CONFIG.version)}</p></div>`;
+  c.innerHTML = html;
+
+  $$('button[data-sol]', c).forEach((b) => b.onclick = async () => {
+    const s = estado.solicitudes.find((x) => x.id === b.dataset.sol);
+    const ok = b.dataset.ok === '1';
+    if (!(await confirmar(ok ? `¿Autorizar el ${s.modelo} como ${s.operarioNombre}?` : `¿Rechazar el ${s.modelo}?`, '', ok ? 'Autorizar' : 'Rechazar', 'Cancelar'))) return;
+    ejecutar(() => llamar('dispositivos.resolver', { id: s.id, autorizar: ok }), ok ? 'Celular autorizado' : 'Celular rechazado', vistaOperarios);
+  });
+  $$('button[data-ren]', c).forEach((b) => b.onclick = async () => {
+    const o = estado.operarios.find((x) => x.id === b.dataset.ren);
+    const nuevo = await dialogo({
+      titulo: 'Editar nombre',
+      html: `<input type="text" id="nuevo-nombre" maxlength="40" value="${esc(o.nombre)}" aria-label="Nombre nuevo">
+        <p class="ayuda">Lo ya guardado queda con el nombre viejo. El celular sigue siendo el mismo.</p>`,
+      botones: [{ texto: 'Cancelar', valor: null }, {
+        texto: 'Guardar', clase: 'primario', validar: (d) => {
+          const v = $('#nuevo-nombre', d).value.trim();
+          if (!v) { aviso('Escribí el nombre', 'error'); return false; }
+          return v;
+        },
+      }],
+    });
+    if (!nuevo || nuevo === o.nombre) return;
+    if (!(await confirmar(`¿Cambiar ${o.nombre} por ${nuevo}?`, '', 'Sí, cambiar', 'No'))) return;
+    ejecutar(() => llamar('operarios.renombrar', { id: o.id, nombre: nuevo }), 'Nombre cambiado', vistaOperarios);
+  });
+  $$('button[data-hab]', c).forEach((b) => b.onclick = async () => {
+    const o = estado.operarios.find((x) => x.id === b.dataset.hab);
+    const hab = !o.habilitado;
+    const texto = hab ? 'Va a poder volver a usar la app.'
+      : 'En la próxima conexión se borran las tareas de su celular y no va a poder usar la app. El historial en Drive no se toca.';
+    if (!(await confirmar(`¿${hab ? 'Habilitar' : 'Inhabilitar'} a ${o.nombre}?`, texto, hab ? 'Habilitar' : 'Inhabilitar', 'Cancelar'))) return;
+    ejecutar(() => llamar('operarios.habilitar', { id: o.id, habilitado: hab }), hab ? 'Operario habilitado' : 'Operario inhabilitado', vistaOperarios);
+  });
+  $$('button[data-ses]', c).forEach((b) => b.onclick = async () => {
+    const esEste = b.dataset.ses === yo.sesionId;
+    if (!(await confirmar(esEste ? '¿Salir de la cuenta en este equipo?' : '¿Cerrar la sesión en ese equipo?',
+      esEste ? 'Vas a tener que entrar de nuevo con Google.' : 'Ese equipo va a tener que entrar de nuevo con Google.', 'Sí', 'No'))) return;
+    try {
+      await llamar('sesiones.revocar', { id: b.dataset.ses });
+      if (esEste) return cerrarSesionLocal();
+      aviso('Sesión cerrada en ese equipo', 'ok'); vistaOperarios();
+    } catch (e) { aviso(e.message, 'error'); }
+  });
+  $('#es-casa').onchange = async (e) => {
+    try {
+      const r = await llamar('sesion.marcarCasa', { esCasa: e.target.checked });
+      const s = sesionGuardada(); s.esCasa = r.esCasa; guardarSesion(s);
+      aviso(r.esCasa ? 'Listo: esta es la PC de casa' : 'Listo', 'ok');
+    } catch (err) { aviso(err.message, 'error'); e.target.checked = !e.target.checked; }
+  };
+}
+
+// ---------- Pendientes de pago ----------
+
+async function vistaCobros() {
+  const c = $('#contenido');
+  c.innerHTML = '<p class="vacio">Cargando…</p>';
+  let lista = [];
+  try {
+    cargando(true);
+    lista = await llamar('tareas.pendientesDePago');
+  } catch (e) {
+    c.innerHTML = `<p class="vacio">${esc(e.message)}</p>`; return;
+  } finally { cargando(false); }
+  lista.sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+  const total = lista.reduce((s, t) => s + (Number(t.monto) || 0), 0);
+  let html = `<h2 class="dia">Pendientes de pago</h2>`;
+  if (!lista.length) html += '<p class="vacio">No hay nada pendiente de cobro.</p>';
+  else html += `<p class="ayuda">${lista.length} trabajo(s) sin cobrar · Total ${esc(plata(total))}</p>`;
+  html += lista.map((t) => `<article class="tarea atrasada"><div class="fila1">
+      <span class="hora">${esc(fechaCorta(t.fecha))}</span><span class="tipo">${esc(nombreOperario(t.operarioId))}</span>
+      <span class="estado atrasada">${esc(plata(t.monto))}</span></div>
+      <div class="titulo">${esc(t.nombre || t.direccion || t.titulo)}</div>
+      ${t.direccion && t.direccion !== t.nombre ? `<div class="detalle">${esc(t.direccion)}</div>` : ''}
+      <div class="marcas"><span class="marca">${t.comprobante === 'RECIBO' ? 'Recibo' : 'Factura'}</span></div>
+      <div class="acciones"><button type="button" class="btn verde chico" data-cob="${esc(t.id)}">✓ Marcar cobrado</button></div></article>`).join('');
+  c.innerHTML = html;
+  $$('button[data-cob]', c).forEach((b) => b.onclick = async () => {
+    const t = lista.find((x) => x.id === b.dataset.cob);
+    if (!(await confirmar(`¿Marcar cobrado ${plata(t.monto)}?`, t.nombre || t.direccion, 'Sí, cobrado', 'No'))) return;
+    ejecutar(() => llamar('tareas.confirmarCobro', { id: t.id }), 'Marcado como cobrado', vistaCobros);
+  });
+}
+
+// Para depurar desde la consola si hace falta.
+window.__fa = { estado, ErrorApi };
+
+// Arranque (al final, cuando todo el módulo ya está definido).
+arrancar();
