@@ -1,7 +1,8 @@
 ﻿// Service worker de la app General.
-// Estrategia "primero la red": al abrir con conexión siempre baja lo último (se actualiza sola);
-// sin conexión usa la copia guardada para que la app al menos abra.
-const VERSION = 'fa-general-1.0.0-20261215-084017';
+// Estrategia "abrir con lo guardado y actualizar por detrás": la app abre al instante con la
+// copia del equipo (no espera a internet) y en paralelo baja lo nuevo; la próxima vez que se
+// abre ya usa la versión nueva. Sin conexión, igual abre.
+const VERSION = 'fa-general-1.0.0-20261215-170958';
 const ARCHIVOS = [
   './', 'index.html', 'app.css', 'manifest.webmanifest',
   'js/app.js', 'js/api.js', 'js/bloqueo.js', 'js/config.js', 'js/ui.js',
@@ -20,15 +21,17 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return; // backend y Google: directo
+  const deLaRed = fetch(e.request, { cache: 'no-cache' }).then((r) => {
+    if (r.ok) {
+      const copia = r.clone();
+      caches.open(VERSION).then((c) => c.put(e.request, copia));
+    }
+    return r;
+  });
+  e.waitUntil(deLaRed.catch(() => {}));
   e.respondWith(
-    fetch(e.request, { cache: 'no-cache' })
-      .then((r) => {
-        if (r.ok) {
-          const copia = r.clone();
-          caches.open(VERSION).then((c) => c.put(e.request, copia));
-        }
-        return r;
-      })
-      .catch(() => caches.match(e.request).then((r) => r || caches.match('index.html')))
+    caches.match(e.request, { ignoreSearch: true })
+      .then((guardado) => guardado || deLaRed)
+      .catch(() => caches.match('index.html'))
   );
 });

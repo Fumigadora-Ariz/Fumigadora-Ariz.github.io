@@ -42,6 +42,7 @@ export async function configurarBloqueo() {
       user: { id: aleatorio(16), name: 'Fumigadora Ariz', displayName: 'Fumigadora Ariz General' },
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
       authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' },
+      hints: ['client-device'],
       timeout: 120000,
       attestation: 'none',
     },
@@ -57,7 +58,10 @@ export async function desbloquear() {
     publicKey: {
       challenge: aleatorio(32),
       rpId: location.hostname,
-      allowCredentials: [{ type: 'public-key', id: deB64(id), transports: ['internal', 'hybrid'] }],
+      // Solo el bloqueo de ESTE equipo: así en la PC va directo a Windows Hello,
+      // sin la ventana previa de Chrome que ofrece usar un celular u otro administrador.
+      allowCredentials: [{ type: 'public-key', id: deB64(id), transports: ['internal'] }],
+      hints: ['client-device'],
       userVerification: 'required',
       timeout: 120000,
     },

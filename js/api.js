@@ -82,9 +82,28 @@ export async function llamarYGuardar(accion, datos = {}) {
   return r;
 }
 
+// ---------- Cuánto tarda el servidor en este equipo (se ve en Operarios) ----------
+const CLAVE_TIEMPOS = 'fa.tiempos';
+function anotarTiempo(ms) {
+  try {
+    const t = JSON.parse(localStorage.getItem(CLAVE_TIEMPOS) || '[]');
+    t.push(Math.round(ms));
+    localStorage.setItem(CLAVE_TIEMPOS, JSON.stringify(t.slice(-30)));
+  } catch { /* no importa */ }
+}
+/** { promedio, maximo, cantidad } en milisegundos de los últimos pedidos, o null. */
+export function tiemposServidor() {
+  try {
+    const t = JSON.parse(localStorage.getItem(CLAVE_TIEMPOS) || '[]');
+    if (!t.length) return null;
+    return { promedio: t.reduce((a, b) => a + b, 0) / t.length, maximo: Math.max(...t), cantidad: t.length };
+  } catch { return null; }
+}
+
 export async function llamar(accion, datos = {}, { sinAuth = false } = {}) {
   const s = sesionGuardada();
   const auth = sinAuth || !s ? {} : { sesionId: s.sesionId, sesion: s.sesion };
+  const t0 = performance.now();
   let r;
   try {
     // text/plain evita el "preflight" de CORS con Apps Script.
@@ -98,6 +117,7 @@ export async function llamar(accion, datos = {}, { sinAuth = false } = {}) {
   }
   let j;
   try { j = await r.json(); } catch { throw new ErrorApi('ERROR', 'El servidor respondió algo inesperado. Probá de nuevo.'); }
+  anotarTiempo(performance.now() - t0);
   if (!j.ok) {
     if (j.codigo === 'SESION_VENCIDA') {
       borrarSesion();

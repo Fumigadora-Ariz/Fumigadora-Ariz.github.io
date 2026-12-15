@@ -1,6 +1,6 @@
 // App "Fumigadora Ariz General" (dueño).
 import { CONFIG } from './config.js';
-import { llamar, llamarYGuardar, memoria, tareaEnviando, tareaEnviada, tareaQuitando, sesionGuardada, guardarSesion, borrarSesion, eventos, ErrorApi } from './api.js';
+import { llamar, llamarYGuardar, memoria, tareaEnviando, tareaEnviada, tareaQuitando, tiemposServidor, sesionGuardada, guardarSesion, borrarSesion, eventos, ErrorApi } from './api.js';
 import { bloqueoDisponible, bloqueoConfigurado, configurarBloqueo, desbloquear, olvidarBloqueo } from './bloqueo.js';
 import {
   esc, $, $$, iso, hoy, deIso, sumarDias, fechaLinda, fechaCorta, nombreMes, plata, horaDe, normalizar,
@@ -213,6 +213,7 @@ async function entrarALaApp() {
   }
   if (!location.hash) location.hash = '#/agenda';
   else mostrarRuta();
+  setTimeout(precargarTodo, 2500);
 }
 
 function aplicarInicio(r) {
@@ -287,8 +288,7 @@ async function vistaAgenda() {
     const d = deIso(estado.diaElegido); estado.mesVisto = new Date(d.getFullYear(), d.getMonth(), 1, 12);
   }
   const m = estado.mesVisto;
-  const inicioGrilla = new Date(m); inicioGrilla.setDate(1 - ((m.getDay() + 6) % 7)); // lunes
-  const finGrilla = new Date(inicioGrilla); finGrilla.setDate(inicioGrilla.getDate() + 41);
+  const { inicioGrilla, datos } = rangoMes(m);
   c.dataset.vista = 'agenda';
   c.innerHTML =`<div class="cal"><div class="cal-cab">
       <button type="button" class="btn chico" id="mes-ant" aria-label="Mes anterior">‹</button>
@@ -301,7 +301,8 @@ async function vistaAgenda() {
   $('#mes-sig').onclick = () => { estado.mesVisto = new Date(m.getFullYear(), m.getMonth() + 1, 1, 12); vistaAgenda(); };
   dibujarChips();
   const turno = ++estado.turno;
-  const datos = { desde: iso(inicioGrilla), hasta: iso(finGrilla) };
+  // El mes anterior y el siguiente se traen por detrás, así al cambiar de mes se ve al instante.
+  setTimeout(() => { precargarMes(m, -1); precargarMes(m, 1); }, 1500);
   // Al instante: lo guardado (o, después de un cambio propio, lo que ya estaba en pantalla).
   const previo = saltarMemoria() ? { tareas: estado.tareasMes } : memoria('tareas.listar', datos);
   if (previo) {
@@ -323,6 +324,34 @@ async function vistaAgenda() {
   } finally { cargando(false); }
   dibujarGrilla(inicioGrilla, m.getMonth());
   dibujarDia();
+}
+
+/** Grilla de 6 semanas del mes (empieza en lunes) y el pedido de tareas que le corresponde. */
+function rangoMes(m) {
+  const inicioGrilla = new Date(m); inicioGrilla.setDate(1 - ((m.getDay() + 6) % 7)); // lunes
+  const finGrilla = new Date(inicioGrilla); finGrilla.setDate(inicioGrilla.getDate() + 41);
+  return { inicioGrilla, datos: { desde: iso(inicioGrilla), hasta: iso(finGrilla) } };
+}
+
+/** Trae y guarda por detrás un pedido que todavía no está en el equipo (sin tocar la pantalla). */
+const precargando = new Set();
+function precargar(accion, datos = {}, siempre = false) {
+  const clave = accion + JSON.stringify(datos);
+  if (precargando.has(clave) || (!siempre && memoria(accion, datos))) return Promise.resolve();
+  precargando.add(clave);
+  return llamarYGuardar(accion, datos).catch(() => {}).finally(() => precargando.delete(clave));
+}
+function precargarMes(m, salto) {
+  return precargar('tareas.listar', rangoMes(new Date(m.getFullYear(), m.getMonth() + salto, 1, 12)).datos);
+}
+/** Al entrar: deja listas las otras pestañas para que se abran al instante. */
+function precargarTodo() {
+  const m = estado.mesVisto || new Date(deIso(hoy()).getFullYear(), deIso(hoy()).getMonth(), 1, 12);
+  precargar('tareas.listar', rangoMes(m).datos);
+  precargar('tareas.listar', { operarioId: DUENO, desde: sumarDias(hoy(), -7) }, true);
+  precargar('tareas.pendientesDePago', {}, true);
+  precargar('sesiones.listar', {}, true);
+  precargarMes(m, -1); precargarMes(m, 1);
 }
 
 function dibujarChips() {
@@ -952,6 +981,13 @@ async function vistaOperarios() {
   dibujarOperarios(c, sesiones);
 }
 
+function velocidadTexto() {
+  const t = tiemposServidor();
+  if (!t) return '';
+  const s = (ms) => (ms / 1000).toFixed(1).replace('.', ',') + ' s';
+  return ` · Servidor en este equipo: ${s(t.promedio)} promedio, ${s(t.maximo)} el más lento (últimos ${t.cantidad})`;
+}
+
 function dibujarOperarios(c, sesiones) {
   c.dataset.vista = 'operarios';
   const yo = sesionGuardada() || {};
@@ -982,7 +1018,7 @@ function dibujarOperarios(c, sesiones) {
       <br><small class="ayuda">Último uso: ${esc(fechaCorta(s.ultimoUso.substring(0, 10)) + ' ' + horaDe(s.ultimoUso))}</small></div>
       <button type="button" class="btn chico peligro" data-ses="${esc(s.id)}">${s.id === yo.sesionId ? 'Salir' : 'Cerrar sesión'}</button></div>`).join('') || '<p class="vacio">—</p>'}
     <label class="check" style="margin-top:.6rem"><input type="checkbox" id="es-casa" ${yo.esCasa ? 'checked' : ''}> Este equipo es la PC de casa (ahí aparecen los pedidos para el Excel)</label>
-    <p class="ayuda">Versión de la app: ${esc(CONFIG.version)}</p></div>`;
+    <p class="ayuda">Versión de la app: ${esc(CONFIG.version)}${velocidadTexto()}</p></div>`;
   c.innerHTML = html;
 
   $$('button[data-sol]', c).forEach((b) => b.onclick = async () => {
