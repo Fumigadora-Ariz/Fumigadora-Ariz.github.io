@@ -6,8 +6,14 @@ import {
   esc, $, $$, iso, hoy, deIso, sumarDias, fechaLinda, fechaCorta, nombreMes, plata, horaDe, normalizar,
   aviso, dialogo, confirmar, cargando,
 } from './ui.js';
+import { abrirPlanilla, estadoPlanilla } from './planilla.js';
+import { traerPlanillaPrevia, alCambiarPlanilla } from './planilla-entorno.js';
 
 const DUENO = 'DUENO';
+alCambiarPlanilla(() => redibujarListas());
+
+/** Fumigación de consorcio o servicio: puede llevar planilla de control (igual que en el celular). */
+const llevaPlanilla = (t) => t.tipo === 'FUMIGACION' && (t.clienteTipo === 'CONSORCIO' || t.clienteTipo === 'SERVICIO');
 const TIPOS = { FUMIGACION: 'Fumigación', COBRAR: 'Cobrar', AVISO: 'Llevar aviso', MANUAL: 'Otra tarea' };
 const ESTADOS = { PENDIENTE: 'Pendiente', HECHA: 'Hecha', PASADA: 'Pasada', BORRADA: 'Borrada' };
 const BLOQUEAR_TRAS_MS = 5 * 60 * 1000;
@@ -464,6 +470,14 @@ function tarjetaTarea(t, { conDueno = true } = {}) {
   const estadoTxt = t._guardando ? 'Guardando…' : atrasada ? 'Atrasada' : ESTADOS[t.estado];
   const acciones = [];
   if (t.estado === 'PENDIENTE' && !t._guardando) {
+    // Mis trabajos: planilla de control, igual que los operarios en el celular (solo hoy o días pasados).
+    if (t.operarioId === DUENO && conDueno && llevaPlanilla(t) && t.fecha <= hoy()) {
+      const ep = estadoPlanilla(t);
+      const texto = ep.hecha ? '📋 Ver o cambiar la planilla'
+        : ep.empezada ? `📋 Seguir la planilla (${ep.marcados} de ${ep.total})`
+          : t.conPlanilla ? '📋 Hacer planilla' : '📋 Usar planilla';
+      acciones.push(`<button type="button" class="btn chico ${!ep.hecha && t.conPlanilla ? 'primario' : ''}" data-acc="planilla" data-id="${t.id}">${texto}</button>`);
+    }
     if (t.operarioId === DUENO && conDueno) acciones.push(`<button type="button" class="btn verde chico" data-acc="completar" data-id="${t.id}">✓ Completada</button>`);
     acciones.push(`<button type="button" class="btn chico" data-acc="editar" data-id="${t.id}">✎ Editar</button>`);
     acciones.push(`<button type="button" class="btn chico" data-acc="pasar" data-id="${t.id}">→ Pasar</button>`);
@@ -495,6 +509,14 @@ function conectarAcciones(raiz, recargar) {
     if (!t) return;
     const acc = b.dataset.acc;
     if (acc === 'editar') { location.hash = '#/tarea/' + t.id; return; }
+    if (acc === 'planilla') {
+      cargando(true);
+      await traerPlanillaPrevia(t.id);
+      cargando(false);
+      await abrirPlanilla(t);
+      redibujarListas();
+      return;
+    }
     if (acc === 'pdf') {
       cargando(true);
       try {
@@ -602,6 +624,26 @@ async function elegirFechaPasar(t) {
 /** Preguntas al completar una tarea propia (Mis trabajos). */
 async function preguntarCompletar(t) {
   const datos = {};
+  // Tarea con planilla y todavía sin hacer: avisar antes de completarla (como en el celular).
+  if (llevaPlanilla(t) && !t.planillaUsada && (t.conPlanilla || estadoPlanilla(t).empezada)) {
+    const ep = estadoPlanilla(t);
+    const r = await dialogo({
+      titulo: ep.empezada ? 'La planilla quedó sin terminar' : 'Esta tarea es con planilla de control',
+      html: `<p>${ep.empezada ? `Marcaste ${ep.marcados} de ${ep.total}.` : 'Todavía no hiciste la planilla.'}</p>`,
+      volver: true,
+      botones: [
+        { texto: 'Terminar sin planilla', valor: 'sin' },
+        { texto: ep.empezada ? '📋 Seguir la planilla' : '📋 Hacer planilla', valor: 'hacer', clase: 'primario' },
+      ],
+    });
+    if (!r) return null;
+    if (r === 'hacer') {
+      cargando(true); await traerPlanillaPrevia(t.id); cargando(false);
+      await abrirPlanilla(t);
+      redibujarListas();
+      return null;
+    }
+  }
   if (t.seCobra) {
     const a = await dialogo({ titulo: `¿Abonó ${plata(t.monto)}?`, botones: [{ texto: 'No abonó', valor: 'NO' }, { texto: 'Sí, abonó', valor: 'SI', clase: 'verde' }] });
     if (!a) return null; datos.abono = a;

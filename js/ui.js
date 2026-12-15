@@ -61,19 +61,23 @@ export function aviso(texto, tipo = 'info') {
   timerAviso = setTimeout(() => { el.className = 'aviso'; }, tipo === 'error' ? 6000 : 3000);
 }
 
-/** Diálogo con botones. botones: [{texto, valor, clase}] -> Promise(valor | null) */
-export function dialogo({ titulo, html = '', botones }) {
+/**
+ * Diálogo con botones. botones: [{texto, valor, clase, validar}] -> Promise(valor | null)
+ * volver: agrega abajo "← Volver" para salir sin elegir nada (devuelve null).
+ */
+export function dialogo({ titulo, html = '', botones, volver = false, foco = true, alAbrir = null }) {
   return new Promise((resolver) => {
     const fondo = document.createElement('div');
     fondo.className = 'dialogo-fondo';
     fondo.innerHTML = `<div class="dialogo" role="dialog" aria-modal="true">
       <h3>${esc(titulo)}</h3><div class="dialogo-cuerpo">${html}</div>
       <div class="dialogo-botones">${botones.map((b, i) =>
-        `<button type="button" class="btn ${b.clase || ''}" data-i="${i}">${esc(b.texto)}</button>`).join('')}</div></div>`;
+        `<button type="button" class="btn ${b.clase || ''}" data-i="${i}">${esc(b.texto)}</button>`).join('')}</div>
+      ${volver ? '<button type="button" class="btn volver" data-volver="1">← Volver, no marcar nada</button>' : ''}</div>`;
     document.body.appendChild(fondo);
     const cerrar = (v) => { fondo.remove(); resolver(v); };
     fondo.addEventListener('click', (e) => {
-      if (e.target === fondo) return cerrar(null);
+      if (e.target === fondo || e.target.closest('[data-volver]')) return cerrar(null);
       const b = e.target.closest('button[data-i]');
       if (!b) return;
       const def = botones[Number(b.dataset.i)];
@@ -84,8 +88,9 @@ export function dialogo({ titulo, html = '', botones }) {
       }
       cerrar(def.valor);
     });
+    if (alAbrir) alAbrir(fondo);
     const primero = fondo.querySelector('input, select, textarea');
-    if (primero) primero.focus();
+    if (primero && foco) primero.focus();
   });
 }
 
