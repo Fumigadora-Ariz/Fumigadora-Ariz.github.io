@@ -684,6 +684,41 @@ function buscarClientes(texto) {
   return res.slice(0, 30);
 }
 
+// ---------- Elegir hora (dos listas: hora y minutos) ----------
+// En vez del reloj de Android (en algunos celulares corta el botón "Establecer").
+// El valor "HH:MM" queda en un campo oculto con ese id; avisa con el evento "input".
+function campoHora(id, valor) {
+  const [h, m] = valor && /^\d{2}:\d{2}$/.test(valor) ? valor.split(':') : ['', ''];
+  const horas = Array.from({ length: 24 }, (_, i) => String((i + 6) % 24).padStart(2, '0')); // de 06 a 05
+  const mins = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'));
+  if (m && !mins.includes(m)) mins.push(m);
+  const opc = (lista, sel, vacio) => `<option value="">${vacio}</option>` +
+    lista.map((x) => `<option value="${x}" ${x === sel ? 'selected' : ''}>${x}</option>`).join('');
+  return `<div class="hora-sel" data-para="${id}">
+    <select aria-label="Hora">${opc(horas, h, 'Hora')}</select><span>:</span>
+    <select aria-label="Minutos">${opc(mins, m, 'Min')}</select>
+    <input type="hidden" id="${id}" value="${esc(h && m ? valor : '')}"></div>`;
+}
+function conectarHoras(raiz) {
+  $$('.hora-sel', raiz).forEach((caja) => {
+    const [selH, selM] = $$('select', caja);
+    const oculto = $('#' + caja.dataset.para, caja);
+    caja.onchange = (e) => {
+      e.stopPropagation();
+      if (e.target === selH && selH.value && !selM.value) selM.value = '00'; // con la hora alcanza
+      if (e.target === selH && !selH.value) selM.value = '';
+      oculto.value = selH.value && selM.value ? `${selH.value}:${selM.value}` : '';
+      oculto.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+  });
+}
+function ponerHora(id, valor) {
+  const oculto = $('#' + id);
+  const [selH, selM] = $$('select', oculto.parentElement);
+  const [h, m] = valor ? valor.split(':') : ['', ''];
+  selH.value = h; selM.value = m; oculto.value = valor;
+}
+
 async function vistaFormulario(id, params) {
   const c = $('#contenido');
   c.dataset.vista = 'form';
@@ -734,7 +769,7 @@ async function vistaFormulario(id, params) {
     <div class="campo" data-solo="AVISO"><label for="f-detalle-aviso">Detalles del aviso</label>
       <textarea id="f-detalle-aviso" maxlength="500" placeholder="Qué aviso es, a quién se entrega, fecha y hora del servicio…">${esc(v.detalleAviso)}</textarea></div>
     <div class="campo"><span class="etiqueta">Horario</span>
-      <div class="fila-2"><input type="time" id="f-hora" value="${esc(v.horario)}" aria-label="Horario">
+      <div class="fila-2">${campoHora('f-hora', v.horario)}
       <label class="check"><input type="checkbox" id="f-sinhora" ${!v.horario && (t ? (v.sinHorario || v.tipo !== 'FUMIGACION') : false) ? 'checked' : ''}> Sin horario</label></div>
       <div class="ayuda" id="hora-falta" style="color:var(--rojo);font-weight:600"></div></div>
     <div class="campo" data-solo="FUMIGACION"><label class="check"><input type="checkbox" id="f-planilla" ${v.conPlanilla ? 'checked' : ''}> Con planilla de control</label></div>
@@ -757,7 +792,7 @@ async function vistaFormulario(id, params) {
         <div class="ayuda" id="aviso-ayuda"></div></div>
       <div class="fila-2" id="aviso-mano">
         <div class="campo"><label for="f-prox-fecha">Próximo servicio: día</label><input type="date" id="f-prox-fecha" value="${esc(proxFecha)}"></div>
-        <div class="campo"><label for="f-prox-hora">Hora</label><input type="time" id="f-prox-hora" value="${esc(proxHora)}"></div>
+        <div class="campo"><span class="etiqueta">Hora</span>${campoHora('f-prox-hora', proxHora)}</div>
       </div>
     </div>
     <div class="campo"><label for="f-nota">Nota (opcional)</label>
@@ -769,6 +804,7 @@ async function vistaFormulario(id, params) {
   </form>`;
 
   const form = $('#form-tarea');
+  conectarHoras(form);
   const tipoSel = () => form.querySelector('input[name=tipo]:checked').value;
   const cobraRespondido = () => !!form.querySelector('input[name=cobra]:checked');
   const cobra = () => cobraRespondido() && form.querySelector('input[name=cobra]:checked').value === 'SI';
@@ -856,7 +892,7 @@ async function vistaFormulario(id, params) {
   $('#f-hora').addEventListener('input', () => { if ($('#f-hora').value) $('#f-sinhora').checked = false; actualizar(); });
   $('#f-monto').addEventListener('input', actualizar);
   form.addEventListener('change', (e) => {
-    if (e.target.id === 'f-sinhora' && e.target.checked) $('#f-hora').value = '';
+    if (e.target.id === 'f-sinhora' && e.target.checked) ponerHora('f-hora', '');
     if (e.target.name === 'cobra' && cobra()) {
       // Al decir "Sí", precarga monto y comprobante si hay cliente de la hoja.
       if (cliente && cliente.importe != null && !$('#f-monto').value) $('#f-monto').value = cliente.importe;
