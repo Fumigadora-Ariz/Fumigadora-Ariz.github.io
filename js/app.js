@@ -460,6 +460,8 @@ function tarjetaTarea(t, { conDueno = true } = {}) {
     acciones.push(`<button type="button" class="btn chico" data-acc="editar" data-id="${t.id}">✎ Editar</button>`);
     acciones.push(`<button type="button" class="btn chico" data-acc="pasar" data-id="${t.id}">→ Pasar</button>`);
     acciones.push(`<button type="button" class="btn chico peligro" data-acc="borrar" data-id="${t.id}">🗑 Borrar</button>`);
+  } else if (['HECHA', 'PASADA'].includes(t.estado) && !t._guardando) {
+    acciones.push(`<button type="button" class="btn chico peligro" data-acc="borrar" data-id="${t.id}">🗑 Borrar</button>`);
   }
   return `<article class="tarea ${t.estado} ${atrasada ? 'atrasada' : ''} ${t._guardando ? 'guardando' : ''}">
     <div class="fila1"><span class="hora">${esc(t.horario || 'Sin horario')}</span>
@@ -484,7 +486,10 @@ function conectarAcciones(raiz, recargar) {
     if (acc === 'editar') { location.hash = '#/tarea/' + t.id; return; }
     // Borrar, pasar y completar se ven al instante ("Guardando…") y se mandan por detrás.
     if (acc === 'borrar') {
-      if (!(await confirmar('¿Borrar esta tarea?', (t.titulo || t.nombre || t.direccion) + ' — ' + fechaCorta(t.fecha), 'Sí, borrar', 'No'))) return;
+      const queEs = (t.titulo || t.nombre || t.direccion) + ' — ' + fechaCorta(t.fecha);
+      const extra = t.estado === 'HECHA' ? ' Ya está hecha: se borra también lo que marcó el operario (cobro, aviso, planilla).'
+        : t.estado === 'PASADA' ? ' Ya estaba pasada a otro día: la tarea nueva de ese día no se borra.' : '';
+      if (!(await confirmar('¿Borrar esta tarea?', queEs + extra, 'Sí, borrar', 'No'))) return;
       return porDetras(t, [{ id: t.id, nueva: null }], () => llamar('tareas.borrar', { id: t.id }), 'Tarea borrada', 'No se pudo borrar la tarea');
     }
     if (acc === 'pasar') {
