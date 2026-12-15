@@ -2,7 +2,7 @@
 // Estrategia "abrir con lo guardado y actualizar por detrás": la app abre al instante con la
 // copia del equipo (no espera a internet) y en paralelo baja lo nuevo; la próxima vez que se
 // abre ya usa la versión nueva. Sin conexión, igual abre.
-const VERSION = 'fa-general-1.0.0-20261215-170958';
+const VERSION = 'fa-general-1.0.0-20261215-173406';
 const ARCHIVOS = [
   './', 'index.html', 'app.css', 'manifest.webmanifest',
   'js/app.js', 'js/api.js', 'js/bloqueo.js', 'js/config.js', 'js/ui.js',
@@ -21,6 +21,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return; // backend y Google: directo
+  if (url.pathname.startsWith('/operarios/')) return; // APK y actualizaciones de la app de operarios: directo
   const deLaRed = fetch(e.request, { cache: 'no-cache' }).then((r) => {
     if (r.ok) {
       const copia = r.clone();
