@@ -362,3 +362,10 @@ textarea.crece { overflow: hidden; resize: none; }
 .cuenta-letras { font-size: .78rem; color: var(--suave); text-align: right; margin-top: .15rem; }
 .cuenta-letras.cerca { color: var(--rojo); font-weight: 600; }
 @media (prefers-color-scheme: dark) { :root:not([data-tema="claro"]) .tarea .hora.sin { background: var(--gris-claro); color: var(--suave); } }
+
+/* Notas de la tarjeta: un punto más chicas que la dirección, con un resaltado suave. */
+.tarea .titulo { font-size: 1.05rem; }
+.nota-t { font-size: .95rem; margin-top: .35rem; padding: .3rem .6rem; border-radius: 8px; background: #fffbe6; border-left: 3px solid #e6c200; color: #4a3d00; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema="claro"]) .nota-t { background: #2a2614; border-left-color: #b89b00; color: #f3e6a6; }
+}

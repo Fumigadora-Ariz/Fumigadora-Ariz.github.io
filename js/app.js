@@ -470,16 +470,18 @@ function tarjetaTarea(t, { conDueno = true } = {}) {
   if (t.tipo === 'MANUAL' && (t.nombre || t.direccion)) sub.push(t.nombre === t.direccion ? t.nombre : [t.nombre, t.direccion].filter(Boolean).join(' — '));
   else if (t.direccion && t.direccion !== t.nombre) sub.push(t.direccion);
   // Lo escrito a mano siempre en mayúscula (también en las tareas cargadas antes).
-  if (t.tipo === 'AVISO' && t.detalleAviso) sub.push('AVISO: ' + t.detalleAviso.toUpperCase());
-  if (t.nota) sub.push('NOTA: ' + t.nota.toUpperCase());
-  if (t.observaciones) sub.push('OBSERVACIONES: ' + t.observaciones.toUpperCase());
+  // Notas: un poco más chicas que la dirección y resaltadas, para que se vean bien.
+  const notas = [];
+  if (t.tipo === 'AVISO' && t.detalleAviso) notas.push('AVISO: ' + t.detalleAviso.toUpperCase());
+  if (t.nota) notas.push('📝 ' + t.nota.toUpperCase());
+  if (t.observaciones) notas.push('OBSERVACIONES DEL OPERARIO: ' + t.observaciones.toUpperCase());
 
   const marcas = [];
   if (t.clienteTipo === 'CONSORCIO' || t.clienteTipo === 'SERVICIO') marcas.push(`<span class="marca">${t.clienteTipo === 'CONSORCIO' ? 'Consorcio' : 'Servicio'}</span>`);
   if (t.conPlanilla) marcas.push('<span class="marca">Con planilla</span>');
   if (t.seCobra) marcas.push(`<span class="marca">Cobrar ${esc(plata(t.monto))} · ${t.comprobante === 'RECIBO' ? 'Recibo' : 'Factura'}</span>`);
-  if (t.aviso === 'MANO') marcas.push(`<span class="marca amarillo">Aviso a mano: ${esc(t.avisoProximo)}</span>`);
-  if (t.aviso === 'IMPRESO') marcas.push('<span class="marca rojo">Dejar aviso IMPRESO</span>');
+  if (t.aviso === 'MANO') marcas.push(`<span class="marca amarillo">Dejar aviso para el mes que viene A MANO${t.avisoProximo ? ': ' + esc(t.avisoProximo) : ''}</span>`);
+  if (t.aviso === 'IMPRESO') marcas.push('<span class="marca rojo">Dejar aviso para el mes que viene IMPRESO</span>');
   if (t.estado === 'HECHA') {
     if (t.seCobra) marcas.push(t.abono === 'SI' ? '<span class="marca verde">Abonó</span>' : '<span class="marca rojo">No abonó</span>');
     if (t.aviso !== 'NO') marcas.push(t.avisoEntregado === 'SI' ? '<span class="marca verde">Aviso entregado</span>' : '<span class="marca rojo">Aviso NO entregado</span>');
@@ -528,6 +530,7 @@ function tarjetaTarea(t, { conDueno = true } = {}) {
       <span class="estado ${atrasada ? 'atrasada' : t.estado}">${esc(estadoTxt)}</span></div>
     <div class="titulo">${esc(titulo || '(sin cliente)')}</div>
     ${sub.map((x) => `<div class="detalle">${esc(x)}</div>`).join('')}
+    ${notas.map((x) => `<div class="nota-t">${esc(x)}</div>`).join('')}
     ${marcas.length ? `<div class="marcas">${marcas.join('')}</div>` : ''}
     ${acciones.length ? `<div class="acciones">${acciones.join('')}</div>` : ''}
   </article>`;
@@ -1419,7 +1422,8 @@ function lineaResumen(t) {
   return `<div class="r-tarea"><div class="r-fila1"><span class="hora">${esc(t.horario || 'Sin horario')}</span>${est}</div>
     <div class="r-titulo">${esc(titulo || '(sin cliente)')}</div>
     ${t.tipo !== 'FUMIGACION' ? `<div class="detalle">${esc(TIPOS[t.tipo])}</div>` : ''}
-    ${t.observaciones ? `<div class="detalle">📝 OBSERVACIONES: ${esc(t.observaciones.toUpperCase())}</div>` : ''}
+    ${t.nota ? `<div class="nota-t">📝 ${esc(t.nota.toUpperCase())}</div>` : ''}
+    ${t.observaciones ? `<div class="nota-t">OBSERVACIONES DEL OPERARIO: ${esc(t.observaciones.toUpperCase())}</div>` : ''}
     ${marcas.length ? `<div class="marcas">${marcas.join('')}</div>` : ''}</div>`;
 }
 
