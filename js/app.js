@@ -704,8 +704,9 @@ async function preguntarCompletar(t) {
   if (t.tipo === 'AVISO') {
     const r = await dialogo({
       titulo: '¿Cómo entregaste el aviso?',
-      html: `<p>${esc(t.detalleAviso)}</p><div class="campo"><label for="foto-aviso">Foto del aviso entregado</label>
-        <input type="file" id="foto-aviso" accept="image/*" capture="environment"></div>`,
+      // Sin "capture": el celular deja elegir entre sacar la foto o tomarla de la galería.
+      html: `${t.detalleAviso ? `<p>${esc(t.detalleAviso.toUpperCase())}</p>` : ''}<div class="campo"><label for="foto-aviso">Foto del aviso entregado (sacala o elegila de la galería)</label>
+        <input type="file" id="foto-aviso" accept="image/*"></div>`,
       botones: [
         { texto: 'Cancelar', valor: null },
         { texto: 'Entregado en mano', valor: { entregaAviso: 'MANO' } },
