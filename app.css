@@ -336,3 +336,29 @@ h3.pl-piso { color: var(--azul); border-bottom: 2px solid var(--borde); padding-
 .btn.btn-cambio { margin-top: .6rem; background: transparent; border: 2px solid var(--azul-2); color: var(--azul-2); font-weight: 600; border-radius: 999px; }
 .btn.btn-cambio:hover { background: var(--azul-2); color: #fff; }
 @media (prefers-color-scheme: dark) { .btn.btn-cambio { color: #8fb6e8; border-color: #8fb6e8; } .btn.btn-cambio:hover { background: #8fb6e8; color: #0f172a; } }
+
+/* Tarjeta: primero la tarea (grande, negrita, con color según el tipo) y a la derecha el horario. */
+.tarea .fila1 { align-items: center; }
+.tarea .tipo { font-size: 1.1rem; font-weight: 800; padding: 2px 10px; border-radius: 8px; background: var(--azul-claro); color: var(--azul-2); }
+.tarea .tipo.t-TANQUE { background: #def4f7; color: #0b6e7a; }
+.tarea .tipo.t-COBRAR { background: var(--verde-claro); color: var(--verde); }
+.tarea .tipo.t-AVISO { background: var(--naranja-claro); color: var(--naranja); }
+.tarea .tipo.t-MANUAL { background: #efe7fb; color: #6a3fb0; }
+.tarea .hora { margin-left: auto; font-weight: 400; font-size: .9rem; padding: 2px 10px; border-radius: 8px; background: #fff3b0; color: #5c4700; }
+.tarea .hora.sin { background: var(--gris-claro); color: var(--suave); }
+.tarea .estado { margin-left: 0; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema="claro"]) .tarea .tipo { color: #8fb6e8; }
+  :root:not([data-tema="claro"]) .tarea .tipo.t-TANQUE { background: #10363d; color: #7fd6e0; }
+  :root:not([data-tema="claro"]) .tarea .tipo.t-COBRAR { color: #7fd6a2; }
+  :root:not([data-tema="claro"]) .tarea .tipo.t-AVISO { color: #f2b36b; }
+  :root:not([data-tema="claro"]) .tarea .tipo.t-MANUAL { background: #2b2145; color: #c4a8f0; }
+  :root:not([data-tema="claro"]) .tarea .hora { background: #3a3210; color: #ffe27a; }
+}
+/* Lo que se escribe a mano se ve (y se guarda) en mayúscula; el texto de ayuda no. */
+.mayus, #f-titulo, #f-nota, #f-detalle-aviso, #f-obs, #pl-nombre, #pl-obs { text-transform: uppercase; }
+.mayus::placeholder, #f-titulo::placeholder, #f-nota::placeholder, #f-obs::placeholder, #pl-nombre::placeholder, #pl-obs::placeholder { text-transform: none; }
+textarea.crece { overflow: hidden; resize: none; }
+.cuenta-letras { font-size: .78rem; color: var(--suave); text-align: right; margin-top: .15rem; }
+.cuenta-letras.cerca { color: var(--rojo); font-weight: 600; }
+@media (prefers-color-scheme: dark) { :root:not([data-tema="claro"]) .tarea .hora.sin { background: var(--gris-claro); color: var(--suave); } }

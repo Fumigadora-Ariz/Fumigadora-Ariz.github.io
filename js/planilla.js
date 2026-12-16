@@ -216,8 +216,8 @@ function htmlLista() {
     }
     html += `<div class="pl-fila ${f.accion || ''}" data-i="${i}">
       <div class="pl-u">${esc(etiqueta(f))}</div>
-      ${f.accion === 'FUMIGO' && f.nombre ? `<div class="pl-det">Atendió: <strong>${esc(f.nombre)}</strong></div>` : ''}
-      ${f.obs ? `<div class="pl-det">📝 ${esc(f.obs)}</div>` : ''}
+      ${f.accion === 'FUMIGO' && f.nombre ? `<div class="pl-det">Atendió: <strong>${esc(f.nombre.toUpperCase())}</strong></div>` : ''}
+      ${f.obs ? `<div class="pl-det">📝 ${esc(f.obs.toUpperCase())}</div>` : ''}
       <div class="pl-botones">${Object.entries(ACC).map(([k, a]) =>
         `<button type="button" class="btn ${f.accion === k ? a.clase + ' elegido' : ''}" data-a="${k}" data-i="${i}">${a.texto}</button>`).join('')}</div>
       <button type="button" class="btn chico pl-obs" data-obs="${i}">📝 ${f.obs ? 'Cambiar observación' : 'Agregar observación'}</button>
@@ -279,16 +279,16 @@ function chips(lista) {
 async function pedirNombre(f) {
   return dialogo({
     titulo: `${etiqueta(f)}: ¿quién atendió?`,
-    html: `${f.previo ? `<p>La vez pasada atendió <strong>${esc(f.previo)}</strong>.</p>` : ''}
+    html: `${f.previo ? `<p>La vez pasada atendió <strong>${esc(f.previo.toUpperCase())}</strong>.</p>` : ''}
       <input type="text" id="pl-nombre" maxlength="60" placeholder="Escribí el nombre de quien atendió" value="${esc(f.nombre || '')}"
-        autocomplete="off" autocapitalize="words">`,
+        autocomplete="off" autocapitalize="characters" style="text-transform:uppercase">`,
     volver: true,
     botones: [{
       texto: '✓ Fumigó', clase: 'verde',
       validar: (raiz) => {
         const v = $('#pl-nombre', raiz).value.trim();
         if (!v) { aviso('Escribí el nombre de quien atendió', 'error'); return false; }
-        return v;
+        return v.toUpperCase();
       },
     }],
   });
@@ -297,12 +297,12 @@ async function pedirNombre(f) {
 async function pedirObservacion(f) {
   return dialogo({
     titulo: `${etiqueta(f)}: observación`,
-    html: `<textarea id="pl-obs" maxlength="120" rows="2" placeholder="Escribí algo corto (o tocá una opción)">${esc(f.obs || '')}</textarea>${chips(OBS)}`,
+    html: `<textarea id="pl-obs" maxlength="120" rows="2" autocapitalize="characters" style="text-transform:uppercase" placeholder="Escribí algo corto (o tocá una opción)">${esc(f.obs || '')}</textarea>${chips(OBS)}`,
     foco: false, volver: true,
     alAbrir: (raiz) => { raiz.addEventListener('click', (e) => { const c = e.target.closest('[data-chip]'); if (c) $('#pl-obs', raiz).value = c.dataset.chip; }); },
     botones: [
       { texto: 'Borrar', valor: '' },
-      { texto: 'Guardar', clase: 'primario', validar: (raiz) => $('#pl-obs', raiz).value.trim() },
+      { texto: 'Guardar', clase: 'primario', validar: (raiz) => $('#pl-obs', raiz).value.trim().toUpperCase() },
     ],
   });
 }

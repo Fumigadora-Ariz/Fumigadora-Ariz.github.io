@@ -465,13 +465,14 @@ function esAtrasada(t) {
 
 function tarjetaTarea(t, { conDueno = true } = {}) {
   const atrasada = esAtrasada(t);
-  const titulo = t.tipo === 'MANUAL' ? t.titulo : (t.nombre || t.direccion);
+  const titulo = t.tipo === 'MANUAL' ? String(t.titulo || '').toUpperCase() : (t.nombre || t.direccion);
   const sub = [];
   if (t.tipo === 'MANUAL' && (t.nombre || t.direccion)) sub.push(t.nombre === t.direccion ? t.nombre : [t.nombre, t.direccion].filter(Boolean).join(' — '));
   else if (t.direccion && t.direccion !== t.nombre) sub.push(t.direccion);
-  if (t.tipo === 'AVISO' && t.detalleAviso) sub.push('Aviso: ' + t.detalleAviso);
-  if (t.nota) sub.push('Nota: ' + t.nota);
-  if (t.observaciones) sub.push('Observaciones: ' + t.observaciones);
+  // Lo escrito a mano siempre en mayúscula (también en las tareas cargadas antes).
+  if (t.tipo === 'AVISO' && t.detalleAviso) sub.push('AVISO: ' + t.detalleAviso.toUpperCase());
+  if (t.nota) sub.push('NOTA: ' + t.nota.toUpperCase());
+  if (t.observaciones) sub.push('OBSERVACIONES: ' + t.observaciones.toUpperCase());
 
   const marcas = [];
   if (t.clienteTipo === 'CONSORCIO' || t.clienteTipo === 'SERVICIO') marcas.push(`<span class="marca">${t.clienteTipo === 'CONSORCIO' ? 'Consorcio' : 'Servicio'}</span>`);
@@ -522,8 +523,8 @@ function tarjetaTarea(t, { conDueno = true } = {}) {
     acciones.unshift(`<button type="button" class="btn chico" data-acc="pdf" data-id="${t.id}">📋 Generar el PDF de la planilla</button>`);
   }
   return `<article class="tarea ${t.estado} ${atrasada ? 'atrasada' : ''} ${t._guardando ? 'guardando' : ''}">
-    <div class="fila1"><span class="hora">${esc(t.horario || 'Sin horario')}</span>
-      <span class="tipo">${esc(TIPOS[t.tipo])}</span>
+    <div class="fila1"><span class="tipo t-${t.tipo}">${esc(TIPOS[t.tipo])}</span>
+      <span class="hora ${t.horario ? '' : 'sin'}">${esc(t.horario || 'Sin horario')}</span>
       <span class="estado ${atrasada ? 'atrasada' : t.estado}">${esc(estadoTxt)}</span></div>
     <div class="titulo">${esc(titulo || '(sin cliente)')}</div>
     ${sub.map((x) => `<div class="detalle">${esc(x)}</div>`).join('')}
@@ -660,8 +661,8 @@ async function pedirObservaciones(t) {
     titulo: 'Terminar limpieza de tanque',
     html: `<p>${esc(t.nombre || t.direccion || '')}</p><div class="campo"><label for="f-obs">Observaciones (opcional)</label>
       <textarea id="f-obs" maxlength="500" placeholder="Ej.: la tapa está rota, falta flotante…"></textarea></div>`,
-    volver: true,
-    botones: [{ texto: '✓ Terminar', clase: 'verde', validar: (d) => ({ obs: $('#f-obs', d).value.trim() }) }],
+    volver: true, alAbrir: ajustarTextos,
+    botones: [{ texto: '✓ Terminar', clase: 'verde', validar: (d) => ({ obs: $('#f-obs', d).value.trim().toUpperCase() }) }],
   });
   return r ? r.obs : null;
 }
@@ -787,6 +788,37 @@ function dibujarMisTrabajos(c, tareas) {
 // ---------- Formulario de tarea ----------
 
 /**
+ * Textos largos: los cuadros de texto crecen solos para que se lea todo lo escrito,
+ * y al acercarse al límite de letras (maxlength) aparece cuántas quedan.
+ */
+function ajustarTextos(raiz) {
+  $$('textarea, input[type=text][maxlength]', raiz).forEach((el) => {
+    const max = Number(el.getAttribute('maxlength')) || 0;
+    let cuenta = null;
+    if (max) {
+      cuenta = document.createElement('div');
+      cuenta.className = 'cuenta-letras oculto';
+      el.after(cuenta);
+    }
+    const ajustar = () => {
+      if (el.tagName === 'TEXTAREA') {
+        el.classList.add('crece');
+        el.style.height = 'auto';
+        el.style.height = el.scrollHeight + 2 + 'px';
+      }
+      if (cuenta) {
+        const n = el.value.length;
+        cuenta.textContent = n >= max ? `Llegaste al límite de ${max} letras` : `Quedan ${max - n} letras`;
+        cuenta.classList.toggle('oculto', n < max * 0.7);
+        cuenta.classList.toggle('cerca', n >= max * 0.9);
+      }
+    };
+    el.addEventListener('input', ajustar);
+    requestAnimationFrame(ajustar);
+  });
+}
+
+/**
  * Cliente cargado a mano: siempre en MAYÚSCULA y con "N°" antes del número
  * ("Calle Falsa 123" → "CALLE FALSA N° 123"). Misma regla que formaDireccion_ del servidor.
  */
@@ -910,14 +942,14 @@ async function vistaFormulario(id, params) {
       <input type="text" id="f-titulo" maxlength="120" placeholder="Ej.: Comprar veneno en el depósito" value="${esc(v.titulo)}"></div>
     <div class="campo"><label for="f-buscar">Cliente <span class="ayuda" data-solo="MANUAL">(opcional)</span></label>
       <div id="cliente-box"></div></div>
-    <div class="campo" data-solo="AVISO"><label for="f-detalle-aviso">Detalles del aviso</label>
-      <textarea id="f-detalle-aviso" maxlength="500" placeholder="Qué aviso es, a quién se entrega, fecha y hora del servicio…">${esc(v.detalleAviso)}</textarea></div>
-    <div class="campo"><span class="etiqueta">Horario</span>
+    ${v.detalleAviso ? `<div class="campo" data-solo="AVISO"><label for="f-detalle-aviso">Detalles del aviso (cargado antes)</label>
+      <textarea id="f-detalle-aviso" class="mayus" maxlength="500">${esc(v.detalleAviso)}</textarea></div>` : ''}
+    <div class="campo" data-no="AVISO"><span class="etiqueta">Horario</span>
       <div class="fila-2">${campoHora('f-hora', v.horario)}
       <label class="check"><input type="checkbox" id="f-sinhora" ${!v.horario && (t ? (v.sinHorario || !HORA_OBLIGATORIA.includes(v.tipo)) : false) ? 'checked' : ''}> Sin horario</label></div>
       <div class="ayuda" id="hora-falta" style="color:var(--rojo);font-weight:600"></div></div>
     <div class="campo" data-solo="FUMIGACION"><label class="check"><input type="checkbox" id="f-planilla" ${v.conPlanilla ? 'checked' : ''}> Con planilla de control</label></div>
-    <div class="campo"><span class="etiqueta">¿Se cobra?</span><div class="segmentos">
+    <div class="campo" data-no="AVISO"><span class="etiqueta">¿Se cobra?</span><div class="segmentos">
       <label><input type="radio" name="cobra" value="NO" ${t && !v.seCobra ? 'checked' : ''}>No se cobra</label>
       <label><input type="radio" name="cobra" value="SI" ${t && v.seCobra ? 'checked' : ''}>Sí, se cobra</label></div>
       <div class="ayuda" id="cobra-falta" style="color:var(--rojo);font-weight:600"></div></div>
@@ -949,6 +981,7 @@ async function vistaFormulario(id, params) {
 
   const form = $('#form-tarea');
   conectarHoras(form);
+  ajustarTextos(form);
   const tipoSel = () => form.querySelector('input[name=tipo]:checked').value;
   const cobraRespondido = () => !!form.querySelector('input[name=cobra]:checked');
   const cobra = () => cobraRespondido() && form.querySelector('input[name=cobra]:checked').value === 'SI';
@@ -1031,6 +1064,15 @@ async function vistaFormulario(id, params) {
   function actualizar() {
     const tipo = tipoSel();
     $$('[data-solo]', form).forEach((el) => el.classList.toggle('oculto', el.dataset.solo !== tipo));
+    // Llevar aviso: nunca se cobra, siempre sin horario y sin aviso del mes siguiente.
+    // (Las "Llevar aviso" cargadas antes del 16/12/2026 se editan como estaban.)
+    const avisoSimple = tipo === 'AVISO' && !(t && t.tipo === 'AVISO');
+    $$('[data-no]', form).forEach((el) => el.classList.toggle('oculto', avisoSimple && el.dataset.no.split(' ').includes(tipo)));
+    if (avisoSimple) {
+      form.querySelector('input[name=cobra][value=NO]').checked = true;
+      if ($('#f-hora').value) ponerHora('f-hora', '');
+      $('#f-sinhora').checked = true;
+    }
     // Fumigación: horario puntual o "Sin horario", sí o sí. Hasta elegir, no se puede guardar.
     const faltaHora = HORA_OBLIGATORIA.includes(tipo) && !$('#f-hora').value && !$('#f-sinhora').checked;
     $('#hora-falta').textContent = faltaHora ? 'Falta elegir: un horario o "Sin horario".' : '';
@@ -1044,7 +1086,7 @@ async function vistaFormulario(id, params) {
     $('#btn-guardar').title = faltaHora ? 'Falta elegir el horario o "Sin horario"' : faltaCobra ? 'Falta responder si se cobra' : faltaMonto ? 'Falta el valor a cobrar' : '';
     $('#cobro-box').classList.toggle('oculto', !cobra());
     const cons = esConsorcio();
-    $('#aviso-box').classList.toggle('oculto', !cons || tipo === 'TANQUE');
+    $('#aviso-box').classList.toggle('oculto', !cons || tipo === 'TANQUE' || avisoSimple);
     $('#aviso-mano').classList.toggle('oculto', avisoSel() !== 'MANO');
     $('#aviso-ayuda').textContent = avisoSel() === 'MANO' ? 'El operario lo ve resaltado con la fecha y hora que pongas.'
       : avisoSel() === 'IMPRESO' ? 'El operario lo ve en rojo y resaltado.' : '';
@@ -1081,11 +1123,11 @@ async function vistaFormulario(id, params) {
       fecha: $('#f-fecha').value, operarioId: $('#f-op').value, tipo,
       horario: $('#f-sinhora').checked ? '' : $('#f-hora').value,
       sinHorario: $('#f-sinhora').checked || (!HORA_OBLIGATORIA.includes(tipo) && !$('#f-hora').value),
-      nota: $('#f-nota').value.trim(),
+      nota: $('#f-nota').value.trim().toUpperCase(),
       conPlanilla: tipo === 'FUMIGACION' && $('#f-planilla').checked,
       seCobra: cobra(),
-      titulo: tipo === 'MANUAL' ? $('#f-titulo').value.trim() : '',
-      detalleAviso: tipo === 'AVISO' ? $('#f-detalle-aviso').value.trim() : '',
+      titulo: tipo === 'MANUAL' ? $('#f-titulo').value.trim().toUpperCase() : '',
+      detalleAviso: tipo === 'AVISO' && $('#f-detalle-aviso') ? $('#f-detalle-aviso').value.trim().toUpperCase() : '',
     };
     if (cliente) {
       Object.assign(d, { clienteId: cliente.id, clienteTipo: cliente.tipo, nombre: cliente.nombre, direccion: cliente.direccion });
@@ -1100,7 +1142,7 @@ async function vistaFormulario(id, params) {
       const comp = form.querySelector('input[name=comp]:checked');
       d.comprobante = comp ? comp.value : '';
     } else { d.monto = null; d.comprobante = ''; }
-    d.aviso = d.clienteTipo === 'CONSORCIO' && tipo !== 'TANQUE' ? avisoSel() : 'NO';
+    d.aviso = d.clienteTipo === 'CONSORCIO' && tipo !== 'TANQUE' && !(tipo === 'AVISO' && !(t && t.tipo === 'AVISO')) ? avisoSel() : 'NO';
     d.avisoProximo = '';
     if (d.aviso === 'MANO') {
       const f = $('#f-prox-fecha').value, h = $('#f-prox-hora').value;
@@ -1115,7 +1157,6 @@ async function vistaFormulario(id, params) {
     if (d.seCobra && !(d.monto > 0)) return aviso('Falta completar el valor a cobrar', 'error');
     if (tipo === 'MANUAL' && !d.titulo) return aviso('Escribí qué hay que hacer', 'error');
     if (tipo !== 'MANUAL' && !d.nombre && !d.direccion) return aviso('Elegí un cliente o cargalo a mano', 'error');
-    if (tipo === 'AVISO' && !d.detalleAviso) return aviso('Cargá los detalles del aviso', 'error');
     if (d.seCobra && (d.monto == null || isNaN(d.monto))) return aviso('Poné el monto a cobrar', 'error');
     if (d.seCobra && !d.comprobante) return aviso('Elegí recibo o factura', 'error');
 
@@ -1353,7 +1394,7 @@ async function vistaResumen(fecha) {
 
 /** Una línea por tarea: qué pasó, cobro, planilla y aviso. */
 function lineaResumen(t) {
-  const titulo = t.tipo === 'MANUAL' ? t.titulo : (t.nombre || t.direccion);
+  const titulo = t.tipo === 'MANUAL' ? String(t.titulo || '').toUpperCase() : (t.nombre || t.direccion);
   const est = t.estado === 'HECHA' ? `<span class="r-ok">✅ Hecha${t.hechaEn ? ' ' + esc(horaDe(t.hechaEn)) : ''}</span>`
     : t.estado === 'PASADA' ? `<span class="r-gris">➡️ Pasada al ${esc(fechaCorta(t.pasadaA))}</span>`
       : t.fecha < hoy() ? '<span class="r-mal">❌ No se hizo</span>' : '<span class="r-gris">⏳ Pendiente</span>';
@@ -1378,7 +1419,7 @@ function lineaResumen(t) {
   return `<div class="r-tarea"><div class="r-fila1"><span class="hora">${esc(t.horario || 'Sin horario')}</span>${est}</div>
     <div class="r-titulo">${esc(titulo || '(sin cliente)')}</div>
     ${t.tipo !== 'FUMIGACION' ? `<div class="detalle">${esc(TIPOS[t.tipo])}</div>` : ''}
-    ${t.observaciones ? `<div class="detalle">📝 Observaciones: ${esc(t.observaciones)}</div>` : ''}
+    ${t.observaciones ? `<div class="detalle">📝 OBSERVACIONES: ${esc(t.observaciones.toUpperCase())}</div>` : ''}
     ${marcas.length ? `<div class="marcas">${marcas.join('')}</div>` : ''}</div>`;
 }
 
