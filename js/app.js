@@ -1262,11 +1262,12 @@ async function vistaResumen(fecha) {
   const c = $('#contenido');
   const turno = ++estado.turno;
   if (!fecha) {
-    // Sin fecha: el último resumen sin leer, o el último avisado, o ayer.
-    const ns = memoria('notificaciones.listar') || await traerNotificaciones();
+    // Sin fecha (pestaña Resumen o tocar la notificación): el resumen sin leer más viejo
+    // (el que acaba de avisar); si no hay ninguno sin leer, el día de hoy.
+    const ns = await traerNotificaciones();
     if (turno !== estado.turno) return;
-    const n = ns.find((x) => !x.leida) || ns[0];
-    fecha = n ? n.fecha : sumarDias(hoy(), -1);
+    const sinLeer = ns.filter((x) => !x.leida);
+    fecha = sinLeer.length ? sinLeer[sinLeer.length - 1].fecha : hoy();
   }
   const previo = memoria('resumen.dia', { fecha });
   if (previo) dibujarResumen(c, previo);
