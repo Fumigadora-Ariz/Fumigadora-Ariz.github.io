@@ -14,7 +14,9 @@ alCambiarPlanilla(() => redibujarListas());
 
 /** Fumigación de consorcio o servicio: puede llevar planilla de control (igual que en el celular). */
 const llevaPlanilla = (t) => t.tipo === 'FUMIGACION' && (t.clienteTipo === 'CONSORCIO' || t.clienteTipo === 'SERVICIO');
-const TIPOS = { FUMIGACION: 'Fumigación', COBRAR: 'Cobrar', AVISO: 'Llevar aviso', MANUAL: 'Otra tarea' };
+const TIPOS = { FUMIGACION: 'Fumigación', TANQUE: 'Limpieza de tanque', COBRAR: 'Cobrar', AVISO: 'Llevar aviso', MANUAL: 'Otra tarea' };
+// Tipos con horario obligatorio (un horario puntual o "Sin horario" marcado a propósito).
+const HORA_OBLIGATORIA = ['FUMIGACION', 'TANQUE'];
 const ESTADOS = { PENDIENTE: 'Pendiente', HECHA: 'Hecha', PASADA: 'Pasada', BORRADA: 'Borrada' };
 const BLOQUEAR_TRAS_MS = 5 * 60 * 1000;
 // Solo para probar en esta PC (localhost): permite saltear el bloqueo.
@@ -469,6 +471,7 @@ function tarjetaTarea(t, { conDueno = true } = {}) {
   else if (t.direccion && t.direccion !== t.nombre) sub.push(t.direccion);
   if (t.tipo === 'AVISO' && t.detalleAviso) sub.push('Aviso: ' + t.detalleAviso);
   if (t.nota) sub.push('Nota: ' + t.nota);
+  if (t.observaciones) sub.push('Observaciones: ' + t.observaciones);
 
   const marcas = [];
   if (t.clienteTipo === 'CONSORCIO' || t.clienteTipo === 'SERVICIO') marcas.push(`<span class="marca">${t.clienteTipo === 'CONSORCIO' ? 'Consorcio' : 'Servicio'}</span>`);
@@ -651,6 +654,18 @@ async function elegirFechaPasar(t) {
   return r;
 }
 
+/** Limpieza de tanque: observaciones opcionales al terminar. Devuelve el texto ('' si nada) o null si cancela. */
+async function pedirObservaciones(t) {
+  const r = await dialogo({
+    titulo: 'Terminar limpieza de tanque',
+    html: `<p>${esc(t.nombre || t.direccion || '')}</p><div class="campo"><label for="f-obs">Observaciones (opcional)</label>
+      <textarea id="f-obs" maxlength="500" placeholder="Ej.: la tapa está rota, falta flotante…"></textarea></div>`,
+    volver: true,
+    botones: [{ texto: '✓ Terminar', clase: 'verde', validar: (d) => ({ obs: $('#f-obs', d).value.trim() }) }],
+  });
+  return r ? r.obs : null;
+}
+
 /** Preguntas al completar una tarea propia (Mis trabajos). */
 async function preguntarCompletar(t) {
   const datos = {};
@@ -702,6 +717,11 @@ async function preguntarCompletar(t) {
     if (!r) return null;
     datos.entregaAviso = r.entregaAviso;
     if (r.archivo) datos.foto = await achicarFoto(r.archivo);
+  }
+  if (t.tipo === 'TANQUE') {
+    const obs = await pedirObservaciones(t);
+    if (obs === null) return null;
+    if (obs) datos.observaciones = obs;
   }
   datos.hechaEn = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().substring(0, 19);
   return datos;
@@ -869,7 +889,7 @@ async function vistaFormulario(id, params) {
       <textarea id="f-detalle-aviso" maxlength="500" placeholder="Qué aviso es, a quién se entrega, fecha y hora del servicio…">${esc(v.detalleAviso)}</textarea></div>
     <div class="campo"><span class="etiqueta">Horario</span>
       <div class="fila-2">${campoHora('f-hora', v.horario)}
-      <label class="check"><input type="checkbox" id="f-sinhora" ${!v.horario && (t ? (v.sinHorario || v.tipo !== 'FUMIGACION') : false) ? 'checked' : ''}> Sin horario</label></div>
+      <label class="check"><input type="checkbox" id="f-sinhora" ${!v.horario && (t ? (v.sinHorario || !HORA_OBLIGATORIA.includes(v.tipo)) : false) ? 'checked' : ''}> Sin horario</label></div>
       <div class="ayuda" id="hora-falta" style="color:var(--rojo);font-weight:600"></div></div>
     <div class="campo" data-solo="FUMIGACION"><label class="check"><input type="checkbox" id="f-planilla" ${v.conPlanilla ? 'checked' : ''}> Con planilla de control</label></div>
     <div class="campo"><span class="etiqueta">¿Se cobra?</span><div class="segmentos">
@@ -969,7 +989,7 @@ async function vistaFormulario(id, params) {
     const tipo = tipoSel();
     $$('[data-solo]', form).forEach((el) => el.classList.toggle('oculto', el.dataset.solo !== tipo));
     // Fumigación: horario puntual o "Sin horario", sí o sí. Hasta elegir, no se puede guardar.
-    const faltaHora = tipo === 'FUMIGACION' && !$('#f-hora').value && !$('#f-sinhora').checked;
+    const faltaHora = HORA_OBLIGATORIA.includes(tipo) && !$('#f-hora').value && !$('#f-sinhora').checked;
     $('#hora-falta').textContent = faltaHora ? 'Falta elegir: un horario o "Sin horario".' : '';
     // Consorcio o servicio: "¿Se cobra?" hay que contestarlo sí o sí.
     // Lo mismo en la tarea manual ("Otra tarea").
@@ -981,7 +1001,7 @@ async function vistaFormulario(id, params) {
     $('#btn-guardar').title = faltaHora ? 'Falta elegir el horario o "Sin horario"' : faltaCobra ? 'Falta responder si se cobra' : faltaMonto ? 'Falta el valor a cobrar' : '';
     $('#cobro-box').classList.toggle('oculto', !cobra());
     const cons = esConsorcio();
-    $('#aviso-box').classList.toggle('oculto', !cons);
+    $('#aviso-box').classList.toggle('oculto', !cons || tipo === 'TANQUE');
     $('#aviso-mano').classList.toggle('oculto', avisoSel() !== 'MANO');
     $('#aviso-ayuda').textContent = avisoSel() === 'MANO' ? 'El operario lo ve resaltado con la fecha y hora que pongas.'
       : avisoSel() === 'IMPRESO' ? 'El operario lo ve en rojo y resaltado.' : '';
@@ -1017,7 +1037,7 @@ async function vistaFormulario(id, params) {
     const d = {
       fecha: $('#f-fecha').value, operarioId: $('#f-op').value, tipo,
       horario: $('#f-sinhora').checked ? '' : $('#f-hora').value,
-      sinHorario: $('#f-sinhora').checked || (tipo !== 'FUMIGACION' && !$('#f-hora').value),
+      sinHorario: $('#f-sinhora').checked || (!HORA_OBLIGATORIA.includes(tipo) && !$('#f-hora').value),
       nota: $('#f-nota').value.trim(),
       conPlanilla: tipo === 'FUMIGACION' && $('#f-planilla').checked,
       seCobra: cobra(),
@@ -1036,7 +1056,7 @@ async function vistaFormulario(id, params) {
       const comp = form.querySelector('input[name=comp]:checked');
       d.comprobante = comp ? comp.value : '';
     } else { d.monto = null; d.comprobante = ''; }
-    d.aviso = d.clienteTipo === 'CONSORCIO' ? avisoSel() : 'NO';
+    d.aviso = d.clienteTipo === 'CONSORCIO' && tipo !== 'TANQUE' ? avisoSel() : 'NO';
     d.avisoProximo = '';
     if (d.aviso === 'MANO') {
       const f = $('#f-prox-fecha').value, h = $('#f-prox-hora').value;
@@ -1046,7 +1066,7 @@ async function vistaFormulario(id, params) {
     // Controles antes de mandar (el backend también controla).
     if (!d.operarioId) return aviso('Elegí para quién es la tarea', 'error');
     if (!d.fecha || d.fecha < hoy()) return aviso('Elegí un día de hoy en adelante', 'error');
-    if (tipo === 'FUMIGACION' && !d.horario && !d.sinHorario) return aviso('Falta elegir: un horario o "Sin horario"', 'error');
+    if (HORA_OBLIGATORIA.includes(tipo) && !d.horario && !d.sinHorario) return aviso('Falta elegir: un horario o "Sin horario"', 'error');
     if ((['CONSORCIO', 'SERVICIO'].includes(d.clienteTipo) || tipo === 'MANUAL') && !cobraRespondido()) return aviso('Falta responder si se cobra', 'error');
     if (d.seCobra && !(d.monto > 0)) return aviso('Falta completar el valor a cobrar', 'error');
     if (tipo === 'MANUAL' && !d.titulo) return aviso('Escribí qué hay que hacer', 'error');
@@ -1314,6 +1334,7 @@ function lineaResumen(t) {
   return `<div class="r-tarea"><div class="r-fila1"><span class="hora">${esc(t.horario || 'Sin horario')}</span>${est}</div>
     <div class="r-titulo">${esc(titulo || '(sin cliente)')}</div>
     ${t.tipo !== 'FUMIGACION' ? `<div class="detalle">${esc(TIPOS[t.tipo])}</div>` : ''}
+    ${t.observaciones ? `<div class="detalle">📝 Observaciones: ${esc(t.observaciones)}</div>` : ''}
     ${marcas.length ? `<div class="marcas">${marcas.join('')}</div>` : ''}</div>`;
 }
 
