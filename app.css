@@ -394,3 +394,5 @@ textarea.crece { overflow: hidden; resize: none; }
 .quitar-foto { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 50%; border: 0;
   background: rgba(0,0,0,.65); color: #fff; font-size: 1rem; font-weight: 700; line-height: 1; cursor: pointer; }
 .compartir-fotos { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+.foto-aviso::before { content: attr(data-n); position: absolute; inset: 0; display: grid; place-items: center; font-size: .85rem; color: var(--suave, #666); }
+.foto-aviso img { position: relative; }

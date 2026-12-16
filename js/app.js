@@ -795,7 +795,8 @@ async function preguntarCompletar(t) {
       alAbrir: (d) => {
         const input = $('#foto-aviso', d), lista = $('#fotos-aviso', d), sumar = $('#sumar-fotos', d);
         const dibujar = () => {
-          lista.innerHTML = elegidas.map((f, i) => `<div class="foto-aviso"><img src="${f.url}" alt="Foto ${i + 1}">
+          // Las HEIC no se ven acá (se convierten al subir): queda un cuadro con "📷 Foto N".
+          lista.innerHTML = elegidas.map((f, i) => `<div class="foto-aviso" data-n="📷 Foto ${i + 1}"><img src="${f.url}" alt="Foto ${i + 1}" onerror="this.remove()">
             <button type="button" class="quitar-foto" data-quitar="${i}" aria-label="Sacar foto ${i + 1}">✕</button></div>`).join('');
           sumar.hidden = elegidas.length >= FOTOS_AVISO_MAX;
           sumar.textContent = elegidas.length ? '📷 Agregar otra' : '📷 Agregar fotos';
@@ -834,15 +835,18 @@ async function preguntarCompletar(t) {
     datos.entregaAviso = r.entregaAviso;
     if (r.archivos) {
       datos.fotos = [];
-      for (const archivo of r.archivos) {
-        try { datos.fotos.push(await achicarFoto(archivo)); }
-        catch {
-          const heic = /hei[cf]/i.test(archivo.type || archivo.name || '');
-          aviso(heic ? 'Una foto está en formato HEIC y no se puede usar: elegí otra o sacala de nuevo.'
-            : 'No se pudo leer una de las fotos (' + (archivo.type || 'formato desconocido') + ').', 'error');
-          return null;
+      cargando(true); // las HEIC tardan unos segundos en convertirse
+      try {
+        for (const archivo of r.archivos) {
+          try { datos.fotos.push(await achicarFoto(archivo)); }
+          catch {
+            const heic = await esHeic(archivo).catch(() => false);
+            aviso(heic ? 'No se pudo convertir una foto HEIC: elegí otra o sacala de nuevo.'
+              : 'No se pudo leer una de las fotos (' + (archivo.type || 'formato desconocido') + ').', 'error');
+            return null;
+          }
         }
-      }
+      } finally { cargando(false); }
     }
   }
   if (t.tipo === 'TANQUE') {
@@ -898,8 +902,39 @@ document.addEventListener('click', (e) => {
   compartirFotosAviso(b.dataset.compartirFotos);
 });
 
-/** Achica la foto a 1600 px como máximo y la pasa a JPEG (base64). */
-function achicarFoto(archivo) {
+// Fotos HEIC (muchos celulares guardan así las de la galería): se convierten a JPG con
+// heic2any (MIT, js/heic2any.min.js), que se carga solo la primera vez que hace falta.
+async function esHeic(archivo) {
+  if (/hei[cf]/i.test(archivo.type || '') || /\.hei[cf]$/i.test(archivo.name || '')) return true;
+  const c = new Uint8Array(await archivo.slice(4, 12).arrayBuffer());
+  return /^ftyp(hei[cxms]|hev[cxms]|mif1|msf1)$/.test(String.fromCharCode(...c));
+}
+let cargaHeic = null;
+function cargarHeic2any() {
+  if (window.heic2any) return Promise.resolve(window.heic2any);
+  if (!cargaHeic) {
+    cargaHeic = new Promise((ok, mal) => {
+      const s = document.createElement('script');
+      s.src = 'js/heic2any.min.js';
+      s.onload = () => (window.heic2any ? ok(window.heic2any) : mal(new Error('heic2any')));
+      s.onerror = () => { cargaHeic = null; mal(new Error('No se pudo cargar el convertidor')); };
+      document.head.appendChild(s);
+    });
+  }
+  return cargaHeic;
+}
+
+/** Achica la foto a 1600 px como máximo y la pasa a JPEG (base64). Las HEIC primero se convierten. */
+async function achicarFoto(archivo) {
+  if (await esHeic(archivo).catch(() => false)) {
+    const heic2any = await cargarHeic2any();
+    const r = await heic2any({ blob: archivo, toType: 'image/jpeg', quality: 0.85 });
+    archivo = Array.isArray(r) ? r[0] : r;
+  }
+  return achicarJpg(archivo);
+}
+
+function achicarJpg(archivo) {
   return new Promise((ok, mal) => {
     const img = new Image();
     img.onload = () => {
