@@ -974,8 +974,8 @@ async function vistaFormulario(id, params) {
         <div class="fila-2" style="margin-top:.5rem"><select id="f-cat" aria-label="Tipo de cliente">
           <option value="MANUAL" ${v.clienteTipo === 'MANUAL' ? 'selected' : ''}>Otro</option>
           <option value="CONSORCIO" ${v.clienteTipo === 'CONSORCIO' ? 'selected' : ''}>Consorcio</option>
-          <option value="SERVICIO" ${v.clienteTipo === 'SERVICIO' ? 'selected' : ''}>Servicio</option></select>
-        <button type="button" class="btn chico" id="cli-buscar">Buscar en la lista</button></div>`;
+          <option value="SERVICIO" ${v.clienteTipo === 'SERVICIO' ? 'selected' : ''}>Servicio</option></select></div>
+        <button type="button" class="btn chico btn-cambio" id="cli-buscar">🔍 Mejor buscarlo en la lista de clientes</button>`;
       $('#cli-buscar').onclick = () => { manual = false; dibujarCliente(); actualizar(); };
       // Al salir del campo se ve cómo queda escrito (mayúscula y "N°").
       $('#f-direccion').onblur = (e) => { e.target.value = formaDireccion(e.target.value); };
@@ -986,7 +986,7 @@ async function vistaFormulario(id, params) {
     box.innerHTML = `<div class="buscador"><input type="text" id="f-buscar" autocomplete="off"
         placeholder="Escribí calle, número o nombre…" aria-label="Buscar cliente">
       <div class="sugerencias oculto" id="sug"></div></div>
-      <button type="button" class="btn chico" id="cli-manual" style="margin-top:.5rem">Cargar a mano (no está en la lista)</button>`;
+      <button type="button" class="btn chico btn-cambio" id="cli-manual">✍️ No está en la lista: cargarlo a mano</button>`;
     const inp = $('#f-buscar'), sug = $('#sug');
     let lista = [];
     const elegir = (cl) => {

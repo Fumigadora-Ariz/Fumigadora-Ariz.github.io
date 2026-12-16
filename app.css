@@ -332,3 +332,7 @@ h3.pl-piso { color: var(--azul); border-bottom: 2px solid var(--borde); padding-
 .btn.chico-texto { justify-content: center; color: var(--suave); }
 .pedido-texto { white-space: pre-wrap; background: var(--tarjeta); border: 1px solid var(--borde); border-radius: var(--radio); padding: .9rem; font-size: .95rem; line-height: 1.45; user-select: all; }
 .quitar-cli { float: right; font-size: .8rem; color: var(--rojo); padding: .2rem .4rem; border-radius: 6px; cursor: pointer; }
+/* Botones para cambiar entre buscar el cliente y cargarlo a mano: que no parezcan un campo. */
+.btn.btn-cambio { margin-top: .6rem; background: transparent; border: 2px solid var(--azul-2); color: var(--azul-2); font-weight: 600; border-radius: 999px; }
+.btn.btn-cambio:hover { background: var(--azul-2); color: #fff; }
+@media (prefers-color-scheme: dark) { .btn.btn-cambio { color: #8fb6e8; border-color: #8fb6e8; } .btn.btn-cambio:hover { background: #8fb6e8; color: #0f172a; } }
