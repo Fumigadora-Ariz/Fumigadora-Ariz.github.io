@@ -786,6 +786,30 @@ function dibujarMisTrabajos(c, tareas) {
 
 // ---------- Formulario de tarea ----------
 
+/**
+ * Cliente cargado a mano: siempre en MAYÚSCULA y con "N°" antes del número
+ * ("Calle Falsa 123" → "CALLE FALSA N° 123"). Misma regla que formaDireccion_ del servidor.
+ */
+function formaDireccion(s) {
+  s = String(s || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  if (!s) return s;
+  s = s.replace(/(^|[\s,])(?:N|NRO|NUM|NUMERO|NÚMERO|NO)\s*[°º.]*\s*(?=\d)/g, '$1N° ').replace(/#\s*(?=\d)/g, 'N° ');
+  if (/N° \d/.test(s)) return s;
+  const re = /(^|\s)(\d+)(?=$|[\s,])/g;
+  let m, pos = -1;
+  while ((m = re.exec(s))) {
+    const despues = s.slice(m.index + m[0].length), antes = s.slice(0, m.index + m[1].length);
+    if (/^\s*DE\b/.test(despues) || !/[A-ZÁÉÍÓÚÑ]/.test(antes)) continue;
+    pos = m.index + m[1].length;
+  }
+  if (pos >= 0) s = s.slice(0, pos) + 'N° ' + s.slice(pos);
+  return s.replace(/\s+/g, ' ');
+}
+function formaNombre(nombre, direccion) {
+  const n = String(nombre || '').trim().replace(/\s+/g, ' ');
+  return n && formaDireccion(n) === formaDireccion(direccion) ? formaDireccion(n) : n.toUpperCase();
+}
+
 function buscarClientes(texto) {
   const q = normalizar(texto);
   if (q.length < 2) return [];
@@ -953,6 +977,9 @@ async function vistaFormulario(id, params) {
           <option value="SERVICIO" ${v.clienteTipo === 'SERVICIO' ? 'selected' : ''}>Servicio</option></select>
         <button type="button" class="btn chico" id="cli-buscar">Buscar en la lista</button></div>`;
       $('#cli-buscar').onclick = () => { manual = false; dibujarCliente(); actualizar(); };
+      // Al salir del campo se ve cómo queda escrito (mayúscula y "N°").
+      $('#f-direccion').onblur = (e) => { e.target.value = formaDireccion(e.target.value); };
+      $('#f-nombre').onblur = (e) => { e.target.value = formaNombre(e.target.value, $('#f-direccion').value); };
       $('#f-cat').onchange = actualizar;
       return;
     }
@@ -1063,7 +1090,8 @@ async function vistaFormulario(id, params) {
     if (cliente) {
       Object.assign(d, { clienteId: cliente.id, clienteTipo: cliente.tipo, nombre: cliente.nombre, direccion: cliente.direccion });
     } else if (manual) {
-      Object.assign(d, { clienteId: '', clienteTipo: $('#f-cat').value, nombre: $('#f-nombre').value.trim(), direccion: $('#f-direccion').value.trim() });
+      const dir = formaDireccion($('#f-direccion').value);
+      Object.assign(d, { clienteId: '', clienteTipo: $('#f-cat').value, nombre: formaNombre($('#f-nombre').value, $('#f-direccion').value), direccion: dir });
     } else {
       Object.assign(d, { clienteId: '', clienteTipo: 'MANUAL', nombre: '', direccion: '' });
     }
