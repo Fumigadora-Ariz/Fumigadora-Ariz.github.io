@@ -796,7 +796,8 @@ function buscarClientes(texto) {
   });
   // Consorcios arriba, después servicios; dentro, los que empiezan con lo buscado primero.
   res.sort((a, b) => {
-    if (a.tipo !== b.tipo) return a.tipo === 'CONSORCIO' ? -1 : 1;
+    const orden = { CONSORCIO: 0, SERVICIO: 1 };
+    if (a.tipo !== b.tipo) return (orden[a.tipo] ?? 2) - (orden[b.tipo] ?? 2);
     const pa = normalizar(a.nombre).startsWith(q) ? 0 : 1, pb = normalizar(b.nombre).startsWith(q) ? 0 : 1;
     return pa - pb;
   });
@@ -937,7 +938,7 @@ async function vistaFormulario(id, params) {
     if (cliente) {
       box.innerHTML = `<div class="cliente-elegido"><div><strong>${esc(cliente.nombre)}</strong>
         ${cliente.direccion !== cliente.nombre ? `<br><small>${esc(cliente.direccion)}</small>` : ''}
-        <br><small>${cliente.tipo === 'CONSORCIO' ? 'Consorcio' : 'Servicio'}${cliente.importe != null ? ' · ' + esc(plata(cliente.importe)) : ''}${cliente.recibo ? ' · RECIBO' : ''}</small></div>
+        <br><small>${cliente.tipo === 'CONSORCIO' ? 'Consorcio' : cliente.tipo === 'SERVICIO' ? 'Servicio' : 'Otro'}${cliente.propio ? ' · cargado a mano antes' : ''}${cliente.importe != null ? ' · ' + esc(plata(cliente.importe)) : ''}${cliente.recibo ? ' · RECIBO' : ''}</small></div>
         <button type="button" class="btn chico" id="cli-cambiar">Cambiar</button></div>`;
       $('#cli-cambiar').onclick = () => { cliente = null; manual = false; dibujarCliente(); actualizar(); $('#f-buscar').focus(); };
       return;
@@ -974,13 +975,28 @@ async function vistaFormulario(id, params) {
       if (!lista.length) { sug.innerHTML = inp.value.length >= 2 ? '<div class="sec">Sin resultados — usá "Cargar a mano"</div>' : ''; sug.classList.toggle('oculto', inp.value.length < 2); return; }
       let html = '', sec = '';
       lista.forEach((cl, i) => {
-        if (cl.tipo !== sec) { sec = cl.tipo; html += `<div class="sec">${sec === 'CONSORCIO' ? 'Consorcios' : 'Servicios'}</div>`; }
+        if (cl.tipo !== sec) { sec = cl.tipo; html += `<div class="sec">${sec === 'CONSORCIO' ? 'Consorcios' : sec === 'SERVICIO' ? 'Servicios' : 'Otros'}</div>`; }
         html += `<button type="button" data-i="${i}"><strong>${esc(cl.nombre)}</strong>${cl.direccion !== cl.nombre ? ' — ' + esc(cl.direccion) : ''}
-          <br><small>${cl.importe != null ? esc(plata(cl.importe)) : 'sin importe'}${cl.recibo ? ' · RECIBO' : ''}</small></button>`;
+          <br><small>${cl.importe != null ? esc(plata(cl.importe)) : 'sin importe'}${cl.recibo ? ' · RECIBO' : ''}${cl.propio ? ' · cargado a mano' : ''}</small>${cl.propio ? `<span class="quitar-cli" data-quitar="${i}" title="Quitar de la lista">✕ quitar</span>` : ''}</button>`;
       });
       sug.innerHTML = html; sug.classList.remove('oculto');
     };
-    sug.onclick = (e) => { const b = e.target.closest('button[data-i]'); if (b) elegir(lista[Number(b.dataset.i)]); };
+    sug.onclick = async (e) => {
+      const q = e.target.closest('[data-quitar]');
+      if (q) {
+        // Cliente cargado a mano antes (con un error, por ejemplo): se puede sacar de la lista.
+        const cl = lista[Number(q.dataset.quitar)];
+        if (!(await confirmar('¿Quitar de la lista de clientes?', `"${cl.nombre}" se cargó a mano en una tarea. Las tareas ya cargadas no cambian.`, 'Sí, quitar', 'No'))) return;
+        try {
+          await llamar('clientes.quitarPropio', { id: cl.id });
+          estado.clientes = estado.clientes.filter((x) => x.id !== cl.id);
+          localStorage.removeItem('fa.clientes'); estado.clientesVersion = '';
+          inp.oninput(); aviso('Quitado de la lista', 'ok');
+        } catch (err) { aviso(err.message, 'error'); }
+        return;
+      }
+      const b = e.target.closest('button[data-i]'); if (b) elegir(lista[Number(b.dataset.i)]);
+    };
     inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); if (lista[0]) elegir(lista[0]); } };
     $('#cli-manual').onclick = () => { manual = true; v.nombre = inp.value; dibujarCliente(); actualizar(); };
   }
