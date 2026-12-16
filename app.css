@@ -372,3 +372,14 @@ textarea.crece { overflow: hidden; resize: none; }
 /* Cobrar $X · Recibo/Factura: resaltado en verde. */
 .marca.cobrar { background: var(--verde-claro); color: var(--verde); font-weight: 700; border: 1px solid var(--verde); }
 @media (prefers-color-scheme: dark) { :root:not([data-tema="claro"]) .marca.cobrar { color: #7fd6a2; border-color: #2f8f57; } }
+
+/* Orden del recorrido: subir/bajar tareas sin horario. */
+.tarea .mover { display: flex; gap: .4rem; margin: .35rem 0 .15rem; }
+.tarea .mover .btn { font-weight: 700; }
+.tarea .mover .btn:disabled { opacity: .35; }
+.tarea.movida { outline: 3px solid #e6c200; transition: outline .3s; }
+/* Tarea corrida de otro día. */
+.tarea .corrida { display: inline-block; margin: .35rem 0 .1rem; padding: .2rem .55rem; border-radius: 8px; font-size: .9rem; font-weight: 600; background: #e8eefc; color: #1d3f8f; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema="claro"]) .tarea .corrida { background: #1f2c4d; color: #b9ccff; }
+}

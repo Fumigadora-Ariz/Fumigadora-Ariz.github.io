@@ -431,10 +431,54 @@ function dibujarGrilla(inicio, mes) {
   });
 }
 
+// ---------- Orden del recorrido (el mismo que ven los operarios en el celular) ----------
+// Las tareas con horario quedan fijas y siempre en orden de hora. Las SIN horario se pueden
+// subir o bajar (lo hace el operario o Darío) y el orden se guarda en el servidor ("orden").
+const porHorario = (a, b) => (a.horario || '99:99').localeCompare(b.horario || '99:99');
+function ordenDelDia(pend) {
+  const guardado = pend.filter((t) => t.orden !== null && t.orden !== undefined && t.orden !== '')
+    .sort((a, b) => a.orden - b.orden);
+  const orden = guardado.slice();
+  pend.filter((t) => !guardado.includes(t)).sort(porHorario).forEach((t) => {
+    if (!t.horario) { orden.push(t); return; }
+    const i = orden.findIndex((x) => x.horario && x.horario > t.horario);
+    if (i < 0) orden.push(t); else orden.splice(i, 0, t);
+  });
+  const lugares = orden.map((t, i) => (t.horario ? i : -1)).filter((i) => i >= 0);
+  const conHora = lugares.map((i) => orden[i]).sort(porHorario);
+  lugares.forEach((i, k) => { orden[i] = conHora[k]; });
+  return orden;
+}
+
+async function moverTarea(id, paso) {
+  const t = estado.tareasMes.find((x) => x.id === id);
+  if (!t || t.horario) return;
+  const pend = ordenDelDia(estado.tareasMes.filter((x) => x.fecha === t.fecha && x.operarioId === t.operarioId && x.estado === 'PENDIENTE'));
+  const i = pend.indexOf(t), j = i + paso;
+  if (i < 0 || j < 0 || j >= pend.length) return;
+  [pend[i], pend[j]] = [pend[j], pend[i]];
+  const ids = pend.map((x) => x.id);
+  const antes = new Map(pend.map((x) => [x.id, x.orden]));
+  pend.forEach((x, n) => { x.orden = n; }); // se ve al instante
+  dibujarDia();
+  const el = document.querySelector(`[data-tarjeta="${CSS.escape(id)}"]`);
+  if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('movida'); setTimeout(() => el.classList.remove('movida'), 900); }
+  try {
+    const r = await llamar('tareas.ordenar', { ids });
+    (r.tareas || []).forEach((n) => tareaEnviada(n.id, n));
+  } catch (e) {
+    pend.forEach((x) => { x.orden = antes.get(x.id); });
+    dibujarDia();
+    aviso('No se pudo cambiar el orden: ' + e.message, 'error');
+  }
+}
+
 function dibujarDia() {
   const dia = estado.diaElegido;
+  // Las tareas corridas a otro día ya no se muestran en el día donde estaban:
+  // aparecen en el día nuevo con "Tarea del … corrida al …".
   const lista = estado.tareasMes.filter((t) => t.fecha === dia &&
-    t.estado !== 'BORRADA' && (estado.filtroOp === 'TODOS' || t.operarioId === estado.filtroOp));
+    t.estado !== 'BORRADA' && t.estado !== 'PASADA' && (estado.filtroOp === 'TODOS' || t.operarioId === estado.filtroOp));
   const cont = $('#lista-dia');
   let html = `<h2 class="dia">${esc(fechaLinda(dia))}</h2>`;
   if (!lista.length) {
@@ -445,10 +489,15 @@ function dibujarDia() {
     const orden = [...estado.operarios.map((o) => o.id), DUENO].filter((id) => grupos[id]);
     orden.forEach((id) => {
       html += `<h3 class="grupo">${esc(id === DUENO ? 'Mis trabajos' : nombreOperario(id))}</h3>`;
-      html += grupos[id].map((t) => tarjetaTarea(t)).join('');
+      const pend = ordenDelDia(grupos[id].filter((t) => t.estado === 'PENDIENTE'));
+      const resto = grupos[id].filter((t) => t.estado !== 'PENDIENTE').sort(porHorario);
+      const mueve = pend.length > 1 && pend.some((t) => !t.horario);
+      html += pend.map((t, i) => tarjetaTarea(t, { mov: mueve && !t.horario ? { subir: i > 0, bajar: i < pend.length - 1 } : null })).join('');
+      html += resto.map((t) => tarjetaTarea(t)).join('');
     });
   }
   cont.innerHTML = html;
+  $$('button[data-mov]', cont).forEach((b) => b.onclick = () => moverTarea(b.dataset.id, Number(b.dataset.mov)));
   conectarAcciones(cont, () => vistaAgenda());
 }
 
@@ -463,7 +512,7 @@ function esAtrasada(t) {
   return t.horario < hm;
 }
 
-function tarjetaTarea(t, { conDueno = true } = {}) {
+function tarjetaTarea(t, { conDueno = true, mov = null } = {}) {
   const atrasada = esAtrasada(t);
   const titulo = t.tipo === 'MANUAL' ? String(t.titulo || '').toUpperCase() : (t.nombre || t.direccion);
   const sub = [];
@@ -494,6 +543,10 @@ function tarjetaTarea(t, { conDueno = true } = {}) {
     if (t.hechaEn) marcas.push(`<span class="marca">Marcada ${esc(horaDe(t.hechaEn))}</span>`);
   }
   if (t.estado === 'PASADA') marcas.push(`<span class="marca">Pasada al ${esc(fechaCorta(t.pasadaA))}</span>`);
+  // Tarea corrida de otro día (por el operario o por Darío).
+  const desde = t.corridaDesde || (t.origenId && (estado.tareasMes.find((x) => x.id === t.origenId) || {}).fecha);
+  const corrida = desde && desde !== t.fecha
+    ? `<div class="corrida">↪️ Tarea del ${esc(fechaCorta(desde))} corrida al ${esc(fechaCorta(t.fecha))}</div>` : '';
   // Planilla de control (la hace el operario en el celular; el PDF queda en el Drive).
   if (t.planillaUsada && t.planillaPdfId) {
     const link = `<a href="https://drive.google.com/file/d/${encodeURIComponent(t.planillaPdfId)}/view" target="_blank" rel="noopener">ver PDF</a>`;
@@ -524,10 +577,14 @@ function tarjetaTarea(t, { conDueno = true } = {}) {
   if (t.planillaUsada && !t.planillaPdfId && !t._guardando) {
     acciones.unshift(`<button type="button" class="btn chico" data-acc="pdf" data-id="${t.id}">📋 Generar el PDF de la planilla</button>`);
   }
-  return `<article class="tarea ${t.estado} ${atrasada ? 'atrasada' : ''} ${t._guardando ? 'guardando' : ''}">
+  const botonesMover = mov ? `<div class="mover">
+      <button type="button" class="btn chico" data-mov="-1" data-id="${t.id}" ${mov.subir ? '' : 'disabled'} aria-label="Subir">⬆ Subir</button>
+      <button type="button" class="btn chico" data-mov="1" data-id="${t.id}" ${mov.bajar ? '' : 'disabled'} aria-label="Bajar">⬇ Bajar</button></div>` : '';
+  return `<article class="tarea ${t.estado} ${atrasada ? 'atrasada' : ''} ${t._guardando ? 'guardando' : ''}" data-tarjeta="${esc(t.id)}">
     <div class="fila1"><span class="tipo t-${t.tipo}">${esc(TIPOS[t.tipo])}</span>
       <span class="hora ${t.horario ? '' : 'sin'}">${esc(t.horario || 'Sin horario')}</span>
       <span class="estado ${atrasada ? 'atrasada' : t.estado}">${esc(estadoTxt)}</span></div>
+    ${corrida}${botonesMover}
     <div class="titulo">${esc(titulo || '(sin cliente)')}</div>
     ${sub.map((x) => `<div class="detalle">${esc(x)}</div>`).join('')}
     ${notas.map((x) => `<div class="nota-t">${esc(x)}</div>`).join('')}
@@ -579,7 +636,7 @@ function conectarAcciones(raiz, recargar) {
       const nuevaId = crypto.randomUUID();
       return porDetras(t, [
         { id: t.id, nueva: { ...t, estado: 'PASADA', pasadaA: fecha } },
-        { id: nuevaId, nueva: { ...t, id: nuevaId, fecha, estado: 'PENDIENTE', origenId: t.id } },
+        { id: nuevaId, nueva: { ...t, id: nuevaId, fecha, estado: 'PENDIENTE', origenId: t.id, corridaDesde: t.corridaDesde || t.fecha, orden: null } },
       ], () => llamar('tareas.pasar', { id: t.id, fecha, nuevaId }), 'Tarea pasada al ' + fechaCorta(fecha), 'No se pudo pasar la tarea');
     }
     if (acc === 'completar') {
