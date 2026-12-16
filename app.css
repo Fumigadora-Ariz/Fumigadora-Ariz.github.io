@@ -396,3 +396,36 @@ textarea.crece { overflow: hidden; resize: none; }
 .compartir-fotos { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
 .foto-aviso::before { content: attr(data-n); position: absolute; inset: 0; display: grid; place-items: center; font-size: .85rem; color: var(--suave, #666); }
 .foto-aviso img { position: relative; }
+
+/* Tanda de tareas (cargar varias juntas) */
+.tanda { border: 2px dashed var(--azul-2); }
+.tanda-tit { font-weight: 600; margin-bottom: .5rem; }
+.tanda-item { display: flex; align-items: center; gap: .4rem; padding: .45rem 0; border-top: 1px solid var(--borde); }
+.tanda-item > div { flex: 1; min-width: 0; }
+.tanda-item small { color: var(--suave); }
+
+/* Buscador de tareas (agenda) */
+.busca { padding: .7rem; margin: .6rem 0 .4rem; }
+.busca-fila { display: flex; gap: .4rem; align-items: center; }
+.busca-fila input { flex: 1; width: 100%; border: 1px solid var(--borde); border-radius: 10px; padding: .6rem .7rem; background: var(--tarjeta); color: var(--texto); min-height: 44px; font: inherit; }
+#b-mas { margin-top: .6rem; }
+#b-mas .campo { margin-bottom: .2rem; }
+.b-lista { display: flex; flex-direction: column; gap: .35rem; max-height: 60vh; overflow-y: auto; margin-top: .3rem; }
+.b-item {
+  display: flex; gap: .6rem; align-items: flex-start; text-align: left; width: 100%; cursor: pointer;
+  background: var(--tarjeta); color: var(--texto); border: 1px solid var(--borde); border-left: 5px solid var(--azul-2);
+  border-radius: 10px; padding: .5rem .6rem; font: inherit;
+}
+.b-item:hover { background: var(--azul-claro); }
+.b-item.HECHA { border-left-color: var(--verde); }
+.b-item.PASADA, .b-item.BORRADA { border-left-color: var(--suave); }
+.b-item small { color: var(--suave); }
+.b-fecha { font-weight: 700; font-size: .85rem; min-width: 5.2rem; }
+.b-cuerpo { flex: 1; min-width: 0; }
+.b-estado { font-size: .75rem; padding: 1px 8px; border-radius: 10px; background: var(--azul-claro); white-space: nowrap; }
+.b-estado.HECHA { background: var(--verde-claro); color: var(--verde); }
+.b-estado.PASADA, .b-estado.BORRADA { background: var(--gris-claro); }
+@media (max-width: 520px) {
+  .b-item { flex-wrap: wrap; }
+  .b-estado { margin-left: 5.8rem; }
+}

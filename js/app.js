@@ -34,6 +34,9 @@ const estado = {
   ocultoDesde: 0,
   turno: 0, // cada pantalla que se abre suma 1; una carga vieja no dibuja encima de una nueva
   saltarMemoria: false, // después de un cambio propio: no mostrar lo guardado (estaría desactualizado)
+  resaltar: null, // id de la tarea a mostrar resaltada al dibujar el día (viene del buscador)
+  // Buscador de tareas de la agenda (rango de fechas + texto + estado).
+  busca: { texto: '', desde: '', hasta: '', filtro: 'TODAS', lista: null, clave: '', traidaEn: 0, verLista: true },
 };
 
 const mismo = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -328,7 +331,9 @@ async function vistaAgenda() {
   const m = estado.mesVisto;
   const { inicioGrilla, datos } = rangoMes(m);
   c.dataset.vista = 'agenda';
-  c.innerHTML =`<div class="cal"><div class="cal-cab">
+  // El buscador se conserva tal cual al volver a dibujar la agenda (no se pierde lo escrito ni el foco).
+  const buscaVieja = $('#busqueda');
+  c.innerHTML =`<div id="busqueda"></div><div class="cal"><div class="cal-cab">
       <button type="button" class="btn chico" id="mes-ant" aria-label="Mes anterior">‹</button>
       <h2>${esc(nombreMes(m.getFullYear(), m.getMonth()))}</h2>
       <button type="button" class="btn chico" id="mes-sig" aria-label="Mes siguiente">›</button></div>
@@ -337,6 +342,7 @@ async function vistaAgenda() {
     <div id="lista-dia"><p class="vacio">Cargando…</p></div>`;
   $('#mes-ant').onclick = () => { estado.mesVisto = new Date(m.getFullYear(), m.getMonth() - 1, 1, 12); vistaAgenda(); };
   $('#mes-sig').onclick = () => { estado.mesVisto = new Date(m.getFullYear(), m.getMonth() + 1, 1, 12); vistaAgenda(); };
+  if (buscaVieja) $('#busqueda').replaceWith(buscaVieja); else dibujarBusqueda();
   dibujarChips();
   const turno = ++estado.turno;
   // El mes anterior y el siguiente se traen por detrás, así al cambiar de mes se ve al instante.
@@ -499,6 +505,147 @@ function dibujarDia() {
   cont.innerHTML = html;
   $$('button[data-mov]', cont).forEach((b) => b.onclick = () => moverTarea(b.dataset.id, Number(b.dataset.mov)));
   conectarAcciones(cont, () => vistaAgenda());
+  // Tarea elegida en el buscador: se muestra y se resalta.
+  if (estado.resaltar) {
+    const el = cont.querySelector(`[data-tarjeta="${CSS.escape(estado.resaltar)}"]`);
+    if (el) {
+      estado.resaltar = null;
+      el.scrollIntoView({ block: 'center' });
+      el.classList.add('movida');
+      setTimeout(() => el.classList.remove('movida'), 2500);
+    }
+  }
+}
+
+// ---------- Buscador de tareas (en la agenda) ----------
+// Busca por dirección, razón social o lo que hay que hacer, en el rango de fechas elegido,
+// en todas las tareas (de todos, también las mías) y en cualquier estado.
+
+const FILTROS_BUSCA = { TODAS: 'Todas', PENDIENTE: 'A realizar', HECHA: 'Realizadas', PASADA: 'Pasadas', BORRADA: 'Borradas' };
+const BUSCA_VIGENTE_MS = 2 * 60 * 1000; // lo traído sirve 2 minutos; después se vuelve a pedir
+
+function dibujarBusqueda() {
+  const b = estado.busca;
+  if (!b.desde) { b.desde = sumarDias(hoy(), -90); b.hasta = sumarDias(hoy(), 60); }
+  const box = $('#busqueda');
+  box.className = 'panel busca';
+  box.innerHTML = `<div class="busca-fila">
+      <input type="text" id="b-texto" enterkeyhint="search" autocomplete="off" placeholder="🔍 Buscar tarea: dirección o razón social" aria-label="Buscar tarea" value="${esc(b.texto)}">
+      <button type="button" class="btn chico ${b.texto ? '' : 'oculto'}" id="b-cerrar" aria-label="Borrar búsqueda">✕</button></div>
+    <div id="b-mas" class="${b.texto ? '' : 'oculto'}">
+      <div class="fila-2">
+        <div class="campo"><label for="b-desde">Desde</label><input type="date" id="b-desde" value="${esc(b.desde)}"></div>
+        <div class="campo"><label for="b-hasta">Hasta</label><input type="date" id="b-hasta" value="${esc(b.hasta)}"></div></div>
+      <div class="chips" id="b-filtro">${Object.entries(FILTROS_BUSCA).map(([k, n]) =>
+        `<button type="button" class="chip ${b.filtro === k ? 'activo' : ''}" data-f="${k}">${n}</button>`).join('')}</div>
+      <div id="b-res"></div></div>`;
+  const inp = $('#b-texto', box);
+  let espera;
+  inp.oninput = () => {
+    b.texto = inp.value; b.verLista = true;
+    $('#b-mas', box).classList.toggle('oculto', !b.texto);
+    $('#b-cerrar', box).classList.toggle('oculto', !b.texto);
+    clearTimeout(espera); espera = setTimeout(buscarTareas, 300);
+  };
+  inp.onfocus = () => { $('#b-mas', box).classList.remove('oculto'); if (!b.texto) $('#b-res', box).innerHTML = '<p class="ayuda">Escribí parte de la dirección o de la razón social.</p>'; };
+  $('#b-cerrar', box).onclick = () => { b.texto = ''; b.verLista = true; dibujarBusqueda(); };
+  const cambioFecha = () => {
+    b.desde = $('#b-desde', box).value; b.hasta = $('#b-hasta', box).value;
+    b.lista = null; buscarTareas();
+  };
+  $('#b-desde', box).onchange = cambioFecha;
+  $('#b-hasta', box).onchange = cambioFecha;
+  $('#b-filtro', box).onclick = (e) => {
+    const ch = e.target.closest('[data-f]'); if (!ch) return;
+    b.filtro = ch.dataset.f; b.verLista = true;
+    $$('#b-filtro .chip', box).forEach((x) => x.classList.toggle('activo', x === ch));
+    pintarResultados();
+  };
+  if (b.texto) buscarTareas();
+}
+
+let turnoBusca = 0;
+async function buscarTareas() {
+  const b = estado.busca;
+  const res = $('#b-res');
+  if (!res) return;
+  if (normalizar(b.texto).length < 2) { res.innerHTML = b.texto ? '<p class="ayuda">Escribí al menos 2 letras.</p>' : ''; return; }
+  if (!b.desde || !b.hasta || b.desde > b.hasta) { res.innerHTML = '<p class="ayuda">Revisá las fechas: "Desde" tiene que ser antes que "Hasta".</p>'; return; }
+  const clave = b.desde + '|' + b.hasta;
+  if (!b.lista || b.clave !== clave || Date.now() - b.traidaEn > BUSCA_VIGENTE_MS) {
+    const turno = ++turnoBusca;
+    if (!b.lista || b.clave !== clave) res.innerHTML = '<p class="ayuda">Buscando…</p>';
+    else pintarResultados(); // mientras tanto, lo que ya estaba
+    try {
+      const r = await llamar('tareas.listar', { desde: b.desde, hasta: b.hasta });
+      if (turno !== turnoBusca) return;
+      b.lista = r.tareas; b.clave = clave; b.traidaEn = Date.now();
+    } catch (e) {
+      if (turno !== turnoBusca) return;
+      if ($('#b-res')) $('#b-res').innerHTML = `<p class="ayuda">No se pudo buscar: ${esc(e.message)}</p>`;
+      return;
+    }
+  }
+  pintarResultados();
+}
+
+function estadoBusca(t) {
+  if (t.estado === 'HECHA') return t.seCobra ? (t.abono === 'SI' ? 'Realizada · abonó' : 'Realizada · no abonó') : 'Realizada';
+  if (t.estado === 'PASADA') return 'Pasada al ' + fechaCorta(t.pasadaA);
+  if (t.estado === 'BORRADA') return 'Borrada';
+  return t.fecha < hoy() ? 'A realizar · atrasada' : 'A realizar';
+}
+
+function pintarResultados() {
+  const b = estado.busca;
+  const res = $('#b-res');
+  if (!res || !b.lista || normalizar(b.texto).length < 2) return;
+  const palabras = normalizar(b.texto).split(' ');
+  const encontradas = b.lista.filter((t) => {
+    if (b.filtro !== 'TODAS' && t.estado !== b.filtro) return false;
+    const h = normalizar([t.nombre, t.direccion, t.titulo].join(' '));
+    return palabras.every((p) => h.includes(p));
+  }).sort((x, y) => (x.fecha !== y.fecha ? (x.fecha < y.fecha ? 1 : -1) : porHorario(x, y)));
+  const rango = `del ${fechaCorta(b.desde)} al ${fechaCorta(b.hasta)}`;
+  if (!encontradas.length) { res.innerHTML = `<p class="ayuda">No hay tareas ${b.filtro !== 'TODAS' ? '(' + FILTROS_BUSCA[b.filtro].toLowerCase() + ') ' : ''}con eso ${esc(rango)}.</p>`; return; }
+  if (!b.verLista) {
+    res.innerHTML = `<button type="button" class="btn chico" id="b-ver">Ver de nuevo los ${encontradas.length === 1 ? 'resultados (1)' : encontradas.length + ' resultados'}</button>`;
+    $('#b-ver').onclick = () => { b.verLista = true; pintarResultados(); };
+    return;
+  }
+  const MAX = 100;
+  res.innerHTML = `<p class="ayuda">${encontradas.length === 1 ? '1 tarea' : encontradas.length + ' tareas'} ${esc(rango)}${encontradas.length > MAX ? ` (se ven las ${MAX} más nuevas: escribí algo más para achicar)` : ''}</p>
+    <div class="b-lista">${encontradas.slice(0, MAX).map((t) => `<button type="button" class="b-item ${t.estado}" data-id="${esc(t.id)}">
+      <span class="b-fecha">${esc(fechaCorta(t.fecha))}${t.horario ? '<br>' + esc(t.horario) : ''}</span>
+      <span class="b-cuerpo"><strong>${esc(t.tipo === 'MANUAL' ? (t.titulo || t.nombre) : (t.nombre || t.direccion) || '(sin cliente)')}</strong>
+        ${t.direccion && t.direccion !== t.nombre ? `<br><small>${esc(t.direccion)}</small>` : ''}
+        <br><small>${esc(TIPOS[t.tipo] || t.tipo)} · ${esc(nombreOperario(t.operarioId))}</small></span>
+      <span class="b-estado ${t.estado}">${esc(estadoBusca(t))}</span></button>`).join('')}</div>`;
+  $$('.b-item', res).forEach((el) => el.onclick = () => abrirDeBusqueda(b.lista.find((t) => t.id === el.dataset.id)));
+}
+
+/** Resultado elegido: va a ese día de la agenda y resalta la tarea (las pasadas o borradas se muestran aparte). */
+async function abrirDeBusqueda(t) {
+  if (!t) return;
+  if (t.estado === 'PASADA' || t.estado === 'BORRADA') {
+    const r = await dialogo({
+      titulo: t.estado === 'PASADA' ? 'Tarea pasada a otro día' : 'Tarea borrada',
+      html: `<p class="ayuda">${esc(fechaLinda(t.fecha))} · ${esc(nombreOperario(t.operarioId))}</p>${tarjetaTarea(t, { soloVer: true })}`,
+      botones: t.estado === 'PASADA' && t.pasadaA
+        ? [{ texto: 'Cerrar', valor: false }, { texto: 'Ir al ' + fechaCorta(t.pasadaA), valor: 'ir', clase: 'primario' }]
+        : [{ texto: 'Cerrar', valor: false, clase: 'primario' }],
+    });
+    if (r !== 'ir') return;
+    const nueva = (estado.busca.lista || []).find((x) => x.origenId === t.id);
+    t = nueva || { id: null, fecha: t.pasadaA };
+  }
+  estado.busca.verLista = false;
+  estado.resaltar = t.id;
+  estado.filtroOp = 'TODOS';
+  estado.diaElegido = t.fecha;
+  const dd = deIso(t.fecha); estado.mesVisto = new Date(dd.getFullYear(), dd.getMonth(), 1, 12);
+  pintarResultados();
+  vistaAgenda();
 }
 
 // ---------- Tarjeta de tarea ----------
@@ -512,7 +659,7 @@ function esAtrasada(t) {
   return t.horario < hm;
 }
 
-function tarjetaTarea(t, { conDueno = true, mov = null } = {}) {
+function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) {
   const atrasada = esAtrasada(t);
   const titulo = t.tipo === 'MANUAL' ? String(t.titulo || '').toUpperCase() : (t.nombre || t.direccion);
   const sub = [];
@@ -584,7 +731,8 @@ function tarjetaTarea(t, { conDueno = true, mov = null } = {}) {
   } else if (['HECHA', 'PASADA'].includes(t.estado) && !t._guardando) {
     acciones.push(`<button type="button" class="btn chico peligro" data-acc="borrar" data-id="${t.id}">🗑 Borrar</button>`);
   }
-  if (t.planillaUsada && !t.planillaPdfId && !t._guardando) {
+  if (soloVer) acciones.length = 0;
+  else if (t.planillaUsada && !t.planillaPdfId && !t._guardando) {
     acciones.unshift(`<button type="button" class="btn chico" data-acc="pdf" data-id="${t.id}">📋 Generar el PDF de la planilla</button>`);
   }
   const botonesMover = mov ? `<div class="mover">
@@ -1139,10 +1287,16 @@ function ponerHora(id, valor) {
   selH.value = h; selM.value = m; oculto.value = valor;
 }
 
-async function vistaFormulario(id, params) {
+// Tanda: varias tareas nuevas para el mismo operario y el mismo día, que se guardan juntas.
+// "+ Agregar otra" deja la tarea en la tanda y limpia el formulario para la siguiente.
+let tanda = [];
+
+async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) {
   const c = $('#contenido');
   c.dataset.vista = 'form';
   ++estado.turno;
+  if (!seguir || id) tanda = [];
+  window.scrollTo(0, 0);
   let t = null;
   if (id) {
     t = buscarTarea(id);
@@ -1155,7 +1309,9 @@ async function vistaFormulario(id, params) {
     if (!t) { c.innerHTML = '<p class="vacio">No se encontró la tarea.</p>'; return; }
     if (t.estado !== 'PENDIENTE') { c.innerHTML = '<p class="vacio">Solo se pueden editar tareas pendientes.</p>'; return; }
   }
-  const v = t || {
+  // base: tarea ya respondida (la que se edita, o una de la tanda que se corrige).
+  const base = t || pre;
+  const v = t || pre || {
     fecha: params.get('fecha') || hoy(), operarioId: params.get('op') || '', tipo: 'FUMIGACION', horario: '',
     clienteId: '', clienteTipo: 'MANUAL', nombre: '', direccion: '', conPlanilla: false, seCobra: false, monto: null,
     comprobante: '', aviso: 'NO', avisoProximo: '', nota: '', detalleAviso: '', titulo: '',
@@ -1171,13 +1327,14 @@ async function vistaFormulario(id, params) {
   })();
 
   c.innerHTML = `<h2 class="dia">${t ? 'Editar tarea' : 'Nueva tarea'}</h2>
+  <div id="tanda"></div>
   <form id="form-tarea" class="panel" novalidate>
     <div class="fila-2">
       <div class="campo"><label for="f-op">Para</label>
-        <select id="f-op" required><option value="">Elegí…</option>${opciones.map((o) =>
+        <select id="f-op" required ${tanda.length ? 'disabled' : ''}><option value="">Elegí…</option>${opciones.map((o) =>
           `<option value="${esc(o.id)}" ${o.id === v.operarioId ? 'selected' : ''}>${esc(o.nombre)}</option>`).join('')}</select></div>
       <div class="campo"><label for="f-fecha">Día</label>
-        <input type="date" id="f-fecha" min="${hoy()}" value="${esc(v.fecha)}" required></div>
+        <input type="date" id="f-fecha" min="${hoy()}" value="${esc(v.fecha)}" required ${tanda.length ? 'disabled' : ''}></div>
     </div>
     <div class="campo"><span class="etiqueta">Tipo de tarea</span><div class="segmentos" id="f-tipo">
       ${Object.entries(TIPOS).map(([k, n]) => `<label><input type="radio" name="tipo" value="${k}" ${v.tipo === k ? 'checked' : ''}>${n}</label>`).join('')}
@@ -1185,7 +1342,7 @@ async function vistaFormulario(id, params) {
     <div class="campo" data-solo="MANUAL"><span class="etiqueta">¿Qué trabajo es?</span><div class="segmentos" id="f-que">
       <label><input type="radio" name="manualQue" value="FUMIGACION">Fumigación</label>
       <label><input type="radio" name="manualQue" value="TANQUE">Limpieza de tanque</label>
-      <label><input type="radio" name="manualQue" value="OTRA" ${t && t.tipo === 'MANUAL' ? 'checked' : ''}>Otra cosa</label></div>
+      <label><input type="radio" name="manualQue" value="OTRA" ${base && base.tipo === 'MANUAL' ? 'checked' : ''}>Otra cosa</label></div>
       <div class="ayuda" id="que-falta" style="color:var(--rojo);font-weight:600"></div></div>
     <div class="campo" data-solo="MANUAL"><label for="f-titulo">¿Qué hay que hacer?</label>
       <input type="text" id="f-titulo" maxlength="120" placeholder="Ej.: Comprar veneno en el depósito" value="${esc(v.titulo)}"></div>
@@ -1195,15 +1352,15 @@ async function vistaFormulario(id, params) {
       <textarea id="f-detalle-aviso" class="mayus" maxlength="500">${esc(v.detalleAviso)}</textarea></div>` : ''}
     <div class="campo" data-no="AVISO"><span class="etiqueta">Horario</span>
       <div class="fila-2">${campoHora('f-hora', v.horario)}
-      <label class="check"><input type="checkbox" id="f-sinhora" ${!v.horario && (t ? (v.sinHorario || !HORA_OBLIGATORIA.includes(v.tipo)) : false) ? 'checked' : ''}> Sin horario</label></div>
+      <label class="check"><input type="checkbox" id="f-sinhora" ${!v.horario && (base ? (v.sinHorario || !HORA_OBLIGATORIA.includes(v.tipo)) : false) ? 'checked' : ''}> Sin horario</label></div>
       <div class="ayuda" id="hora-falta" style="color:var(--rojo);font-weight:600"></div></div>
     <div class="campo" data-solo="FUMIGACION"><span class="etiqueta">¿Va con planilla de control?</span><div class="segmentos">
-      <label><input type="radio" name="planilla" value="NO" ${t && !v.conPlanilla ? 'checked' : ''}>No</label>
-      <label><input type="radio" name="planilla" value="SI" ${t && v.conPlanilla ? 'checked' : ''}>Sí, con planilla</label></div>
+      <label><input type="radio" name="planilla" value="NO" ${base && !v.conPlanilla ? 'checked' : ''}>No</label>
+      <label><input type="radio" name="planilla" value="SI" ${base && v.conPlanilla ? 'checked' : ''}>Sí, con planilla</label></div>
       <div class="ayuda" id="planilla-falta" style="color:var(--rojo);font-weight:600"></div></div>
     <div class="campo" data-no="AVISO"><span class="etiqueta">¿Se cobra?</span><div class="segmentos">
-      <label><input type="radio" name="cobra" value="NO" ${t && !v.seCobra ? 'checked' : ''}>No se cobra</label>
-      <label><input type="radio" name="cobra" value="SI" ${t && v.seCobra ? 'checked' : ''}>Sí, se cobra</label></div>
+      <label><input type="radio" name="cobra" value="NO" ${base && !v.seCobra ? 'checked' : ''}>No se cobra</label>
+      <label><input type="radio" name="cobra" value="SI" ${base && v.seCobra ? 'checked' : ''}>Sí, se cobra</label></div>
       <div class="ayuda" id="cobra-falta" style="color:var(--rojo);font-weight:600"></div></div>
     <div id="cobro-box" class="fila-2">
       <div class="campo"><label for="f-monto">Monto ($)</label>
@@ -1227,6 +1384,7 @@ async function vistaFormulario(id, params) {
       <textarea id="f-nota" maxlength="500">${esc(v.nota)}</textarea></div>
     <div class="botonera">
       <button type="button" class="btn" id="f-cancelar">Cancelar</button>
+      ${t ? '' : '<button type="button" class="btn" id="f-agregar">+ Agregar otra</button>'}
       <button type="submit" class="btn primario" id="btn-guardar">${t ? 'Guardar cambios' : 'Guardar tarea'}</button>
     </div>
   </form>`;
@@ -1345,8 +1503,14 @@ async function vistaFormulario(id, params) {
     }
     const faltaPlanilla = tipo === 'FUMIGACION' && esConsorcio() && !form.querySelector('input[name=planilla]:checked');
     $('#planilla-falta').textContent = faltaPlanilla ? 'Falta responder: ¿va con planilla o no?' : '';
-    $('#btn-guardar').disabled = faltaHora || faltaCobra || faltaMonto || faltaQue || faltaPlanilla;
-    $('#btn-guardar').title = faltaHora ? 'Falta elegir el horario o "Sin horario"' : faltaCobra ? 'Falta responder si se cobra'
+    const bloqueado = faltaHora || faltaCobra || faltaMonto || faltaQue || faltaPlanilla;
+    // Con tanda y el formulario sin empezar: "Guardar" guarda solo las de la tanda.
+    const soloTanda = tanda.length && formVacio();
+    const n = soloTanda ? tanda.length : tanda.length + 1;
+    $('#btn-guardar').disabled = soloTanda ? false : bloqueado;
+    $('#btn-guardar').textContent = t ? 'Guardar cambios' : !tanda.length ? 'Guardar tarea' : n === 1 ? 'Guardar 1 tarea' : `Guardar las ${n}`;
+    if ($('#f-agregar')) $('#f-agregar').disabled = bloqueado;
+    $('#btn-guardar').title = soloTanda ? '' : faltaHora ? 'Falta elegir el horario o "Sin horario"' : faltaCobra ? 'Falta responder si se cobra'
       : faltaMonto ? 'Falta el valor a cobrar' : faltaQue ? 'Falta decir qué trabajo es' : faltaPlanilla ? 'Falta responder si va con planilla' : '';
     $('#cobro-box').classList.toggle('oculto', !cobra());
     const cons = esConsorcio();
@@ -1391,12 +1555,56 @@ async function vistaFormulario(id, params) {
     }
     actualizar();
   });
-  $('#f-cancelar').onclick = () => history.back();
+  // Escribir en "¿Qué hay que hacer?" o en la nota también cuenta como empezar la siguiente.
+  form.addEventListener('input', (e) => { if (['f-titulo', 'f-nota'].includes(e.target.id)) actualizar(); });
+  $('#f-cancelar').onclick = async () => {
+    if (tanda.length && !(await confirmar('¿Salir sin guardar?',
+      `Hay ${tanda.length === 1 ? '1 tarea cargada' : tanda.length + ' tareas cargadas'} en esta tanda que todavía no se guardaron.`, 'Salir', 'Seguir cargando'))) return;
+    tanda = [];
+    history.back();
+  };
+  if ($('#f-agregar')) {
+    $('#f-agregar').onclick = () => {
+      const d = leer();
+      if (!d) return;
+      tanda.push(d);
+      aviso(`Agregada a la tanda (${tanda.length}). Cargá la siguiente.`, 'ok');
+      vistaFormulario(null, new URLSearchParams({ fecha: d.fecha, op: d.operarioId }), { seguir: true });
+    };
+  }
+  dibujarTanda();
   dibujarCliente();
   actualizar();
 
-  form.onsubmit = async (e) => {
-    e.preventDefault();
+  /** El formulario está como recién abierto (no se empezó a cargar otra tarea). */
+  function formVacio() {
+    return !t && !cliente && !manual && !$('#f-titulo').value.trim() && !$('#f-nota').value.trim();
+  }
+
+  function dibujarTanda() {
+    const box = $('#tanda');
+    if (!tanda.length) { box.innerHTML = ''; return; }
+    box.innerHTML = `<div class="panel tanda">
+      <div class="tanda-tit">Ya cargadas en esta tanda (${tanda.length}) · ${esc(nombreOperario(tanda[0].operarioId))} · ${esc(fechaLinda(tanda[0].fecha))}</div>
+      ${tanda.map((d, i) => `<div class="tanda-item"><div><strong>${esc(TIPOS[d.tipo])}</strong>${d.horario ? ' · ' + esc(d.horario) : ''}
+        <br><small>${esc(d.titulo || d.nombre || d.direccion)}${d.seCobra ? ' · cobrar ' + esc(plata(d.monto)) : ''}</small></div>
+        <button type="button" class="btn chico" data-corregir="${i}">✎ Corregir</button>
+        <button type="button" class="btn chico peligro" data-sacar="${i}" aria-label="Sacar de la tanda">✕</button></div>`).join('')}
+      <p class="ayuda">Completá la siguiente abajo, o tocá "Guardar" para cargar todas juntas.</p></div>`;
+    $$('[data-sacar]', box).forEach((b) => b.onclick = () => {
+      tanda.splice(Number(b.dataset.sacar), 1);
+      $('#f-op').disabled = $('#f-fecha').disabled = !!tanda.length;
+      dibujarTanda(); actualizar();
+    });
+    $$('[data-corregir]', box).forEach((b) => b.onclick = async () => {
+      if (!formVacio() && !(await confirmar('¿Dejar lo que estás cargando?', 'Lo que completaste abajo se pierde.', 'Sí, corregir la otra', 'No'))) return;
+      const elegida = tanda.splice(Number(b.dataset.corregir), 1)[0];
+      vistaFormulario(null, params, { seguir: true, pre: elegida });
+    });
+  }
+
+  /** Lee y controla el formulario. Devuelve los datos de la tarea, o nada si falta algo (y lo avisa). */
+  function leer() {
     const tipo = tipoSel();
     const d = {
       fecha: $('#f-fecha').value, operarioId: $('#f-op').value, tipo,
@@ -1438,7 +1646,24 @@ async function vistaFormulario(id, params) {
     if (tipo !== 'MANUAL' && !d.nombre && !d.direccion) return aviso('Elegí un cliente o cargalo a mano', 'error');
     if (d.seCobra && (d.monto == null || isNaN(d.monto))) return aviso('Poné el monto a cobrar', 'error');
     if (d.seCobra && !d.comprobante) return aviso('Elegí recibo o factura', 'error');
+    return d;
+  }
 
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!t && tanda.length) {
+      // Tanda: se guardan todas juntas (más la del formulario, si se empezó a cargar).
+      let lista = tanda.slice();
+      if (!formVacio()) {
+        const d = leer();
+        if (!d) return;
+        lista.push(d);
+      }
+      tanda = [];
+      return guardarTanda(lista);
+    }
+    const d = leer();
+    if (!d) return;
     // Guardado "por detrás": la tarea se ve al instante con "Guardando…" y se manda al servidor.
     const id = t ? t.id : crypto.randomUUID();
     const provisional = { ...(t || {}), ...d, id, estado: t ? t.estado : 'PENDIENTE', _guardando: true };
@@ -1466,6 +1691,41 @@ async function enviarTarea(esEdicion, id, d, original) {
     if (r === 'si') return enviarTarea(esEdicion, id, d, original);
     tareaEnviada(id, original); // nueva: desaparece; edición: vuelve como estaba
     aviso(esEdicion ? 'Cambios descartados' : 'Tarea descartada');
+  }
+  redibujarListas();
+}
+
+/** Tanda de tareas nuevas: se ven al instante con "Guardando…" y se mandan una por una por detrás. */
+function guardarTanda(lista) {
+  const items = lista.map((d) => ({ id: crypto.randomUUID(), d }));
+  items.forEach(({ id, d }) => tareaEnviando({ ...d, id, estado: 'PENDIENTE', _guardando: true }));
+  const primera = lista[0];
+  estado.diaElegido = primera.fecha;
+  const dd = deIso(primera.fecha); estado.mesVisto = new Date(dd.getFullYear(), dd.getMonth(), 1, 12);
+  location.hash = primera.operarioId === DUENO ? '#/mis' : '#/agenda';
+  enviarTanda(items);
+}
+
+async function enviarTanda(items) {
+  const fallaron = [];
+  let error = '';
+  for (const it of items) {
+    try {
+      tareaEnviada(it.id, await llamar('tareas.crear', { id: it.id, ...it.d }));
+    } catch (e) { fallaron.push(it); error = e.message; }
+  }
+  if (!fallaron.length) {
+    aviso(items.length === 1 ? 'Tarea guardada' : `Se guardaron las ${items.length} tareas`, 'ok');
+    refrescarInicio();
+  } else {
+    const r = await dialogo({
+      titulo: fallaron.length === 1 ? 'No se pudo guardar 1 tarea' : `No se pudieron guardar ${fallaron.length} tareas`,
+      html: `<p>${esc(error)}</p><ul>${fallaron.map((it) => `<li>${esc(it.d.titulo || it.d.nombre || it.d.direccion || '')} — ${esc(fechaCorta(it.d.fecha))}</li>`).join('')}</ul>`,
+      botones: [{ texto: 'Descartar', valor: 'no' }, { texto: 'Reintentar', valor: 'si', clase: 'primario' }],
+    });
+    if (r === 'si') return enviarTanda(fallaron);
+    fallaron.forEach((it) => tareaEnviada(it.id, null));
+    aviso(fallaron.length === 1 ? 'Tarea descartada' : `${fallaron.length} tareas descartadas`);
   }
   redibujarListas();
 }
