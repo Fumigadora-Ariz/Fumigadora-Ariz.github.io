@@ -2,14 +2,17 @@
 // Estrategia "abrir con lo guardado y actualizar por detrás": la app abre al instante con la
 // copia del equipo (no espera a internet) y en paralelo baja lo nuevo; la próxima vez que se
 // abre ya usa la versión nueva. Sin conexión, igual abre.
-const VERSION = 'fa-general-1.0.0-20261215-205410';
+const VERSION = 'fa-general-1.0.0-20261215-210309';
 const ARCHIVOS = [
   './', 'index.html', 'app.css', 'manifest.webmanifest',
   'js/app.js', 'js/api.js', 'js/bloqueo.js', 'js/config.js', 'js/ui.js', 'js/planilla.js', 'js/planilla-entorno.js',
   'iconos/icono-192.png', 'iconos/icono-512.png', 'iconos/favicon-48.png', 'iconos/apple-touch-icon.png',];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ARCHIVOS)).then(() => self.skipWaiting()));
+  // cache: 'reload' = bajarlos de verdad de internet (si no, el celular puede usar copias viejas de hasta 10 min).
+  e.waitUntil(caches.open(VERSION)
+    .then((c) => c.addAll(ARCHIVOS.map((u) => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

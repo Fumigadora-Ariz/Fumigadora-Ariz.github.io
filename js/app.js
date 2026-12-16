@@ -45,7 +45,21 @@ function saltarMemoria() {
 // ---------- Arranque ----------
 
 if ('serviceWorker' in navigator && !ES_LOCAL) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const habiaVersion = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    // En el celular la app casi nunca se cierra del todo: al volver a ella, fijarse si hay versión nueva.
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+  // Llegó una versión nueva: recargar para usarla ya (si no se está cargando o completando algo).
+  let pendiente = false;
+  const recargarSiSePuede = () => {
+    const ocupado = location.hash.startsWith('#/tarea') || $('.dialogo-fondo') || ($('#planilla') && !$('#planilla').classList.contains('oculto'));
+    if (ocupado) { pendiente = true; return; }
+    location.reload();
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (habiaVersion) recargarSiSePuede(); });
+  document.addEventListener('visibilitychange', () => { if (pendiente && document.visibilityState === 'visible') recargarSiSePuede(); });
+  window.addEventListener('hashchange', () => { if (pendiente) setTimeout(recargarSiSePuede, 300); });
 }
 
 eventos.addEventListener('sesion-vencida', () => {
