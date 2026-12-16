@@ -871,18 +871,57 @@ function marcaFotosAviso(t) {
 }
 
 /** Comparte las fotos del aviso (WhatsApp u otra app) como fotos, todas juntas. */
+// Las fotos se bajan antes (cuando el aviso aparece en pantalla), así "Compartir" abre al toque.
+// Quedan en memoria mientras la app está abierta (como mucho las de 15 avisos).
+const fotosBajadas = new Map(); // id de tarea -> Promise<File[]>
+function bajarFotosAviso(id) {
+  if (!fotosBajadas.has(id)) {
+    const p = llamar('avisos.fotos', { id }).then((r) => r.fotos.map((f) => {
+      const bin = atob(f.base64), bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new File([bytes], f.nombre, { type: f.tipo });
+    }));
+    p.listas = false;
+    p.then(() => { p.listas = true; }, () => fotosBajadas.delete(id)); // si falla, se reintenta después
+    fotosBajadas.set(id, p);
+    if (fotosBajadas.size > 15) fotosBajadas.delete(fotosBajadas.keys().next().value);
+  }
+  return fotosBajadas.get(id);
+}
+// Cuando un botón "Compartir" se ve en pantalla, se bajan sus fotos de a una por vez.
+let colaFotos = Promise.resolve();
+const alVerCompartir = 'IntersectionObserver' in window ? new IntersectionObserver((vistos) => {
+  vistos.forEach((v) => {
+    if (!v.isIntersecting) return;
+    alVerCompartir.unobserve(v.target);
+    const id = v.target.dataset.compartirFotos;
+    if (!fotosBajadas.has(id)) colaFotos = colaFotos.then(() => bajarFotosAviso(id)).catch(() => {});
+  });
+}) : null;
+if (alVerCompartir) {
+  new MutationObserver(() => document.querySelectorAll('[data-compartir-fotos]:not([data-observado])').forEach((b) => {
+    b.dataset.observado = '1';
+    alVerCompartir.observe(b);
+  })).observe(document.body, { childList: true, subtree: true });
+}
+
 async function compartirFotosAviso(id) {
-  cargando(true);
-  let fotos;
-  try { fotos = (await llamar('avisos.fotos', { id })).fotos; }
+  const p = bajarFotosAviso(id);
+  const yaEstaban = p.listas;
+  let archivos;
+  if (!yaEstaban) cargando(true);
+  try { archivos = await p; }
   catch (e) { cargando(false); aviso(e.message || 'No se pudieron traer las fotos', 'error'); return; }
   cargando(false);
-  const archivos = fotos.map((f) => {
-    const bin = atob(f.base64), bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new File([bytes], f.nombre, { type: f.tipo });
-  });
   if (navigator.canShare && navigator.canShare({ files: archivos })) {
+    // Si hubo que esperar, el celular ya no deja abrir "compartir" solo: se pide un toque más.
+    if (!yaEstaban) {
+      const ok = await dialogo({
+        titulo: archivos.length > 1 ? `${archivos.length} fotos listas` : 'Foto lista',
+        botones: [{ texto: 'Cancelar', valor: false }, { texto: '📤 Compartir', valor: true, clase: 'verde' }],
+      });
+      if (!ok) return;
+    }
     try { await navigator.share({ files: archivos }); }
     catch (e) { if (e.name !== 'AbortError') aviso('No se pudo compartir', 'error'); }
     return;
