@@ -369,3 +369,6 @@ textarea.crece { overflow: hidden; resize: none; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-tema="claro"]) .nota-t { background: #2a2614; border-left-color: #b89b00; color: #f3e6a6; }
 }
+/* Cobrar $X · Recibo/Factura: resaltado en verde. */
+.marca.cobrar { background: var(--verde-claro); color: var(--verde); font-weight: 700; border: 1px solid var(--verde); }
+@media (prefers-color-scheme: dark) { :root:not([data-tema="claro"]) .marca.cobrar { color: #7fd6a2; border-color: #2f8f57; } }

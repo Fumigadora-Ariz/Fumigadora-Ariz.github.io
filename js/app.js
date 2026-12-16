@@ -479,7 +479,7 @@ function tarjetaTarea(t, { conDueno = true } = {}) {
   const marcas = [];
   if (t.clienteTipo === 'CONSORCIO' || t.clienteTipo === 'SERVICIO') marcas.push(`<span class="marca">${t.clienteTipo === 'CONSORCIO' ? 'Consorcio' : 'Servicio'}</span>`);
   if (t.conPlanilla) marcas.push('<span class="marca">Con planilla</span>');
-  if (t.seCobra) marcas.push(`<span class="marca">Cobrar ${esc(plata(t.monto))} · ${t.comprobante === 'RECIBO' ? 'Recibo' : 'Factura'}</span>`);
+  if (t.seCobra) marcas.push(`<span class="marca cobrar">💵 Cobrar ${esc(plata(t.monto))} · ${t.comprobante === 'RECIBO' ? 'Recibo' : 'Factura'}</span>`);
   if (t.aviso === 'MANO') marcas.push(`<span class="marca amarillo">Dejar aviso para el mes que viene A MANO${t.avisoProximo ? ': ' + esc(t.avisoProximo) : ''}</span>`);
   if (t.aviso === 'IMPRESO') marcas.push('<span class="marca rojo">Dejar aviso para el mes que viene IMPRESO</span>');
   if (t.estado === 'HECHA') {
