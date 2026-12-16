@@ -504,7 +504,7 @@ function dibujarDia() {
 // ---------- Tarjeta de tarea ----------
 
 function esAtrasada(t) {
-  if (t.estado !== 'PENDIENTE') return false;
+  if (t.estado !== 'PENDIENTE' || t.comenzadaEn) return false; // el operario ya la comenzó
   if (t.fecha < hoy()) return true;
   if (t.fecha > hoy() || !t.horario) return false;
   const ahora = new Date();
@@ -556,7 +556,9 @@ function tarjetaTarea(t, { conDueno = true, mov = null } = {}) {
     marcas.push('<span class="marca rojo">Planilla sin PDF</span>');
   }
 
-  const estadoTxt = t._guardando ? 'Guardando…' : atrasada ? 'Atrasada' : ESTADOS[t.estado];
+  const enCurso = t.estado === 'PENDIENTE' && !!t.comenzadaEn;
+  const estadoTxt = t._guardando ? 'Guardando…' : enCurso ? '▶ En curso desde ' + horaDe(t.comenzadaEn) : atrasada ? 'Atrasada' : ESTADOS[t.estado];
+  if (t.estado === 'HECHA' && t.comenzadaEn) marcas.push(`<span class="marca">Comenzó ${esc(horaDe(t.comenzadaEn))}</span>`);
   const acciones = [];
   if (t.estado === 'PENDIENTE' && !t._guardando) {
     // Mis trabajos: planilla de control, igual que los operarios en el celular (solo hoy o días pasados).
@@ -567,7 +569,15 @@ function tarjetaTarea(t, { conDueno = true, mov = null } = {}) {
           : t.conPlanilla ? '📋 Hacer planilla' : '📋 Usar planilla';
       acciones.push(`<button type="button" class="btn chico ${!ep.hecha && t.conPlanilla ? 'primario' : ''}" data-acc="planilla" data-id="${t.id}">${texto}</button>`);
     }
-    if (t.operarioId === DUENO && conDueno) acciones.push(`<button type="button" class="btn verde chico" data-acc="completar" data-id="${t.id}">✓ Completada</button>`);
+    // Fumigación y limpieza de tanque: primero "Comencé la tarea" (o empezar la planilla), después "Finalizar tarea". Igual que los operarios.
+    if (t.operarioId === DUENO && conDueno) {
+      const inicio = llevaInicio(t);
+      if (inicio && !t.comenzadaEn) {
+        if (t.fecha <= hoy()) acciones.push(`<button type="button" class="btn primario chico" data-acc="comenzar" data-id="${t.id}">▶ Comencé la tarea</button>`);
+      } else {
+        acciones.push(`<button type="button" class="btn verde chico" data-acc="completar" data-id="${t.id}">${inicio ? '🏁 Finalizar tarea' : '✓ Completada'}</button>`);
+      }
+    }
     acciones.push(`<button type="button" class="btn chico" data-acc="editar" data-id="${t.id}">✎ Editar</button>`);
     acciones.push(`<button type="button" class="btn chico" data-acc="pasar" data-id="${t.id}">→ Pasar</button>`);
     acciones.push(`<button type="button" class="btn chico peligro" data-acc="borrar" data-id="${t.id}">🗑 Borrar</button>`);
@@ -583,7 +593,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null } = {}) {
   return `<article class="tarea ${t.estado} ${atrasada ? 'atrasada' : ''} ${t._guardando ? 'guardando' : ''}" data-tarjeta="${esc(t.id)}">
     <div class="fila1"><span class="tipo t-${t.tipo}">${esc(TIPOS[t.tipo])}</span>
       <span class="hora ${t.horario ? '' : 'sin'}">${esc(t.horario || 'Sin horario')}</span>
-      <span class="estado ${atrasada ? 'atrasada' : t.estado}">${esc(estadoTxt)}</span></div>
+      <span class="estado ${atrasada ? 'atrasada' : enCurso ? 'encurso' : t.estado}">${esc(estadoTxt)}</span></div>
     ${corrida}${botonesMover}
     <div class="titulo">${esc(titulo || '(sin cliente)')}</div>
     ${sub.map((x) => `<div class="detalle">${esc(x)}</div>`).join('')}
@@ -591,6 +601,17 @@ function tarjetaTarea(t, { conDueno = true, mov = null } = {}) {
     ${marcas.length ? `<div class="marcas">${marcas.join('')}</div>` : ''}
     ${acciones.length ? `<div class="acciones">${acciones.join('')}</div>` : ''}
   </article>`;
+}
+
+/** Fumigación y limpieza de tanque llevan "Comencé la tarea" antes de "Finalizar tarea". */
+function llevaInicio(t) { return t.tipo === 'FUMIGACION' || t.tipo === 'TANQUE'; }
+
+/** "Comencé la tarea" en Mis trabajos: se ve al instante y se manda por detrás. */
+function comenzarTareaDueno(t, callado = false) {
+  const d = new Date(); const z = (n) => String(n).padStart(2, '0');
+  const en = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`;
+  return porDetras(t, [{ id: t.id, nueva: { ...t, comenzadaEn: en } }], () => llamar('tareas.comenzar', { id: t.id, en }),
+    callado ? '' : 'Tarea comenzada. Cuando termines tocá "Finalizar tarea".', 'No se pudo marcar como comenzada');
 }
 
 function buscarTarea(id) {
@@ -603,7 +624,10 @@ function conectarAcciones(raiz, recargar) {
     if (!t) return;
     const acc = b.dataset.acc;
     if (acc === 'editar') { location.hash = '#/tarea/' + t.id; return; }
+    if (acc === 'comenzar') return comenzarTareaDueno(t);
     if (acc === 'planilla') {
+      // Empezar a usar la planilla = ya está fumigando: cuenta como "Comencé la tarea".
+      if (llevaInicio(t) && !t.comenzadaEn) comenzarTareaDueno(t, true);
       cargando(true);
       await traerPlanillaPrevia(t.id);
       cargando(false);
@@ -660,7 +684,7 @@ async function porDetras(original, cambios, llamada, textoOk, textoError) {
   try {
     await llamada();
     cambios.forEach((c) => tareaEnviada(c.id, c.nueva));
-    aviso(textoOk, 'ok');
+    if (textoOk) aviso(textoOk, 'ok');
     refrescarInicio();
   } catch (e) {
     const r = await dialogo({
@@ -999,6 +1023,11 @@ async function vistaFormulario(id, params) {
     <div class="campo"><span class="etiqueta">Tipo de tarea</span><div class="segmentos" id="f-tipo">
       ${Object.entries(TIPOS).map(([k, n]) => `<label><input type="radio" name="tipo" value="${k}" ${v.tipo === k ? 'checked' : ''}>${n}</label>`).join('')}
     </div></div>
+    <div class="campo" data-solo="MANUAL"><span class="etiqueta">¿Qué trabajo es?</span><div class="segmentos" id="f-que">
+      <label><input type="radio" name="manualQue" value="FUMIGACION">Fumigación</label>
+      <label><input type="radio" name="manualQue" value="TANQUE">Limpieza de tanque</label>
+      <label><input type="radio" name="manualQue" value="OTRA" ${t && t.tipo === 'MANUAL' ? 'checked' : ''}>Otra cosa</label></div>
+      <div class="ayuda" id="que-falta" style="color:var(--rojo);font-weight:600"></div></div>
     <div class="campo" data-solo="MANUAL"><label for="f-titulo">¿Qué hay que hacer?</label>
       <input type="text" id="f-titulo" maxlength="120" placeholder="Ej.: Comprar veneno en el depósito" value="${esc(v.titulo)}"></div>
     <div class="campo"><label for="f-buscar">Cliente <span class="ayuda" data-solo="MANUAL">(opcional)</span></label>
@@ -1009,7 +1038,10 @@ async function vistaFormulario(id, params) {
       <div class="fila-2">${campoHora('f-hora', v.horario)}
       <label class="check"><input type="checkbox" id="f-sinhora" ${!v.horario && (t ? (v.sinHorario || !HORA_OBLIGATORIA.includes(v.tipo)) : false) ? 'checked' : ''}> Sin horario</label></div>
       <div class="ayuda" id="hora-falta" style="color:var(--rojo);font-weight:600"></div></div>
-    <div class="campo" data-solo="FUMIGACION"><label class="check"><input type="checkbox" id="f-planilla" ${v.conPlanilla ? 'checked' : ''}> Con planilla de control</label></div>
+    <div class="campo" data-solo="FUMIGACION"><span class="etiqueta">¿Va con planilla de control?</span><div class="segmentos">
+      <label><input type="radio" name="planilla" value="NO" ${t && !v.conPlanilla ? 'checked' : ''}>No</label>
+      <label><input type="radio" name="planilla" value="SI" ${t && v.conPlanilla ? 'checked' : ''}>Sí, con planilla</label></div>
+      <div class="ayuda" id="planilla-falta" style="color:var(--rojo);font-weight:600"></div></div>
     <div class="campo" data-no="AVISO"><span class="etiqueta">¿Se cobra?</span><div class="segmentos">
       <label><input type="radio" name="cobra" value="NO" ${t && !v.seCobra ? 'checked' : ''}>No se cobra</label>
       <label><input type="radio" name="cobra" value="SI" ${t && v.seCobra ? 'checked' : ''}>Sí, se cobra</label></div>
@@ -1143,8 +1175,20 @@ async function vistaFormulario(id, params) {
     // Si se cobra, sin valor no se carga.
     const faltaMonto = cobra() && !(Number($('#f-monto').value) > 0);
     $('#cobra-falta').textContent = faltaCobra ? 'Falta responder: ¿se cobra o no?' : faltaMonto ? 'Falta completar el valor a cobrar.' : '';
-    $('#btn-guardar').disabled = faltaHora || faltaCobra || faltaMonto;
-    $('#btn-guardar').title = faltaHora ? 'Falta elegir el horario o "Sin horario"' : faltaCobra ? 'Falta responder si se cobra' : faltaMonto ? 'Falta el valor a cobrar' : '';
+    // Otra tarea: hay que decir qué trabajo es (si es fumigación o tanque, se convierte en esa tarea).
+    const faltaQue = tipo === 'MANUAL' && !form.querySelector('input[name=manualQue]:checked');
+    $('#que-falta').textContent = faltaQue ? 'Falta responder: ¿es fumigación, limpieza de tanque u otra cosa?' : '';
+    // Fumigación de consorcio: "¿Va con planilla?" sí o sí. Las demás arrancan en "No".
+    // (el "No" puesto solo se saca si después pasa a ser consorcio, para que pregunte)
+    if (esConsorcio() && form.dataset.planillaAuto) { form.querySelectorAll('input[name=planilla]').forEach((x) => { x.checked = false; }); delete form.dataset.planillaAuto; }
+    if (tipo === 'FUMIGACION' && !esConsorcio() && !form.querySelector('input[name=planilla]:checked')) {
+      form.querySelector('input[name=planilla][value=NO]').checked = true; form.dataset.planillaAuto = '1';
+    }
+    const faltaPlanilla = tipo === 'FUMIGACION' && esConsorcio() && !form.querySelector('input[name=planilla]:checked');
+    $('#planilla-falta').textContent = faltaPlanilla ? 'Falta responder: ¿va con planilla o no?' : '';
+    $('#btn-guardar').disabled = faltaHora || faltaCobra || faltaMonto || faltaQue || faltaPlanilla;
+    $('#btn-guardar').title = faltaHora ? 'Falta elegir el horario o "Sin horario"' : faltaCobra ? 'Falta responder si se cobra'
+      : faltaMonto ? 'Falta el valor a cobrar' : faltaQue ? 'Falta decir qué trabajo es' : faltaPlanilla ? 'Falta responder si va con planilla' : '';
     $('#cobro-box').classList.toggle('oculto', !cobra());
     const cons = esConsorcio();
     $('#aviso-box').classList.toggle('oculto', !cons || tipo === 'TANQUE' || avisoSimple);
@@ -1166,6 +1210,21 @@ async function vistaFormulario(id, params) {
         if (comp) comp.checked = true;
       }
     }
+    // "Otra tarea" que en realidad es fumigación o limpieza de tanque: pasa a ser esa tarea
+    // (con cliente, horario, planilla, "Comencé / Finalizar"…). Lo que se escribió va a la nota.
+    if (e.target.name === 'planilla') delete form.dataset.planillaAuto; // lo eligió Darío
+    if (e.target.name === 'manualQue' && e.target.value !== 'OTRA') {
+      const nuevo = e.target.value;
+      const escrito = $('#f-titulo').value.trim();
+      if (escrito && !$('#f-nota').value.toUpperCase().includes(escrito.toUpperCase())) {
+        $('#f-nota').value = (escrito + ($('#f-nota').value ? ' — ' + $('#f-nota').value : '')).toUpperCase();
+        $('#f-nota').dispatchEvent(new Event('input'));
+      }
+      $('#f-titulo').value = '';
+      e.target.checked = false;
+      form.querySelector(`input[name=tipo][value=${nuevo}]`).checked = true;
+      aviso(`Se carga como ${TIPOS[nuevo]}: completá el cliente y el horario.`, 'ok');
+    }
     if (e.target.name === 'tipo' && e.target.value === 'COBRAR' && !cobra()) {
       form.querySelector('input[name=cobra][value=SI]').checked = true;
       form.dispatchEvent(new Event('change'));
@@ -1185,7 +1244,7 @@ async function vistaFormulario(id, params) {
       horario: $('#f-sinhora').checked ? '' : $('#f-hora').value,
       sinHorario: $('#f-sinhora').checked || (!HORA_OBLIGATORIA.includes(tipo) && !$('#f-hora').value),
       nota: $('#f-nota').value.trim().toUpperCase(),
-      conPlanilla: tipo === 'FUMIGACION' && $('#f-planilla').checked,
+      conPlanilla: tipo === 'FUMIGACION' && !!form.querySelector('input[name=planilla][value=SI]:checked'),
       seCobra: cobra(),
       titulo: tipo === 'MANUAL' ? $('#f-titulo').value.trim().toUpperCase() : '',
       detalleAviso: tipo === 'AVISO' && $('#f-detalle-aviso') ? $('#f-detalle-aviso').value.trim().toUpperCase() : '',
