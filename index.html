@@ -39,6 +39,10 @@
     <header class="barra">
       <img src="iconos/icono-192.png" alt="">
       <h1>Fumigadora Ariz <small id="barra-equipo">General</small></h1>
+      <button type="button" class="btn-icono campanita" id="btn-campanita" title="Notificaciones" aria-label="Notificaciones">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+        <span class="punto-campana oculto" id="punto-campana"></span>
+      </button>
       <button type="button" class="btn-icono" id="btn-actualizar" title="Actualizar" aria-label="Actualizar">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
       </button>
@@ -52,7 +56,10 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/><path d="M16 3.1a4 4 0 0 1 0 7.8M22 21v-2a4 4 0 0 0-3-3.9"/></svg>Operarios<span class="punto oculto" id="punto-operarios"></span></a>
       <a href="#/cobros" data-ruta="cobros">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>Pendientes de pago<span class="punto oculto" id="punto-cobros"></span></a>
+      <a href="#/resumen" data-ruta="resumen">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>Resumen<span class="punto oculto" id="punto-resumen"></span></a>
     </nav>
+    <a href="#/pedidos" class="banner-pedidos oculto" id="banner-pedidos"></a>
     <main id="contenido"></main>
     <button type="button" class="fab oculto" id="fab">+ Tarea</button>
   </div>

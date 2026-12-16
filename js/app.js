@@ -215,6 +215,7 @@ async function entrarALaApp() {
     appIniciada = true;
     window.addEventListener('hashchange', mostrarRuta);
     $('#btn-actualizar').onclick = async () => { await refrescarInicio(true); mostrarRuta(); };
+    $('#btn-campanita').onclick = abrirCampanita;
     $('#fab').onclick = () => {
       const op = estado.filtroOp !== 'TODOS' ? estado.filtroOp : '';
       const fecha = estado.diaElegido >= hoy() ? estado.diaElegido : hoy();
@@ -243,6 +244,17 @@ function aplicarInicio(r) {
   $('#punto-operarios').classList.toggle('oculto', !r.solicitudes.length);
   $('#punto-cobros').textContent = r.pendientesDePago;
   $('#punto-cobros').classList.toggle('oculto', !r.pendientesDePago);
+  // Campanita y Resumen: resúmenes sin leer.
+  const sinLeer = r.notificacionesSinLeer || 0;
+  $('#punto-resumen').textContent = sinLeer;
+  $('#punto-resumen').classList.toggle('oculto', !sinLeer);
+  $('#punto-campana').classList.toggle('oculto', !sinLeer);
+  // Pedidos para el Excel: solo en la PC de casa.
+  const s = sesionGuardada();
+  const pedidos = s && s.esCasa ? (r.pedidosExcel || 0) : 0;
+  const banner = $('#banner-pedidos');
+  banner.textContent = pedidos === 1 ? '📋 Hay 1 pedido para pasar al Excel' : `📋 Hay ${pedidos} pedidos para pasar al Excel`;
+  banner.classList.toggle('oculto', !pedidos || location.hash.startsWith('#/pedidos'));
 }
 
 async function refrescarInicio(conAviso) {
@@ -291,8 +303,12 @@ function mostrarRuta() {
   $$('.pestanas a').forEach((a) => a.classList.toggle('activa', a.dataset.ruta === partes[0]));
   $('#fab').classList.toggle('oculto', !['agenda', 'mis'].includes(partes[0]));
   window.scrollTo(0, 0);
+  if (partes[0] === 'pedidos') $('#banner-pedidos').classList.add('oculto');
+  else { const m = memoria('inicio'); if (m) aplicarInicio(m); }
   switch (partes[0]) {
     case 'mis': return vistaMisTrabajos();
+    case 'resumen': return vistaResumen(partes[1] || null);
+    case 'pedidos': return vistaPedidos();
     case 'operarios': return vistaOperarios();
     case 'cobros': return vistaCobros();
     case 'tarea': return vistaFormulario(partes[1] || null, params);
@@ -1231,6 +1247,240 @@ function dibujarCobros(c, lista) {
     if (!(await confirmar(`¿Marcar cobrado ${plata(t.monto)}?`, t.nombre || t.direccion, 'Sí, cobrado', 'No'))) return;
     ejecutar(() => llamar('tareas.confirmarCobro', { id: t.id }), 'Marcado como cobrado', vistaCobros);
   });
+}
+
+// ---------- Resumen del día ----------
+
+const DIAS_RESUMEN = 30;
+
+async function traerNotificaciones() {
+  const previo = memoria('notificaciones.listar');
+  try { return await llamarYGuardar('notificaciones.listar'); } catch { return previo || []; }
+}
+
+async function vistaResumen(fecha) {
+  const c = $('#contenido');
+  const turno = ++estado.turno;
+  if (!fecha) {
+    // Sin fecha: el último resumen sin leer, o el último avisado, o ayer.
+    const ns = memoria('notificaciones.listar') || await traerNotificaciones();
+    if (turno !== estado.turno) return;
+    const n = ns.find((x) => !x.leida) || ns[0];
+    fecha = n ? n.fecha : sumarDias(hoy(), -1);
+  }
+  const previo = memoria('resumen.dia', { fecha });
+  if (previo) dibujarResumen(c, previo);
+  else { c.dataset.vista = ''; c.innerHTML = '<p class="vacio">Cargando…</p>'; }
+  try {
+    cargando(true);
+    const r = await llamarYGuardar('resumen.dia', { fecha });
+    if (turno !== estado.turno) return;
+    if (!previo || !mismo(previo, r)) dibujarResumen(c, r);
+    // Si ese resumen estaba sin leer en la campanita, queda leído.
+    const n = r.notificacion;
+    if (n && n.enviadaEn && !n.leida) {
+      llamar('notificaciones.leer', { ids: [n.id] }).then(() => { traerNotificaciones(); refrescarInicio(); }).catch(() => {});
+    }
+  } catch (e) {
+    if (turno === estado.turno && !previo) c.innerHTML = `<p class="vacio">${esc(e.message)}</p>`;
+  } finally { cargando(false); }
+}
+
+/** Una línea por tarea: qué pasó, cobro, planilla y aviso. */
+function lineaResumen(t) {
+  const titulo = t.tipo === 'MANUAL' ? t.titulo : (t.nombre || t.direccion);
+  const est = t.estado === 'HECHA' ? `<span class="r-ok">✅ Hecha${t.hechaEn ? ' ' + esc(horaDe(t.hechaEn)) : ''}</span>`
+    : t.estado === 'PASADA' ? `<span class="r-gris">➡️ Pasada al ${esc(fechaCorta(t.pasadaA))}</span>`
+      : t.fecha < hoy() ? '<span class="r-mal">❌ No se hizo</span>' : '<span class="r-gris">⏳ Pendiente</span>';
+  const marcas = [];
+  if (t.estado === 'HECHA') {
+    if (t.seCobra) {
+      marcas.push(t.abono === 'SI' ? `<span class="marca verde">💵 Cobró ${esc(plata(t.monto))}</span>`
+        : `<span class="marca rojo">No cobró ${esc(plata(t.monto))}${t.cobroConfirmado ? ' · cobrado después' : ''}</span>`);
+    }
+    if (t.aviso !== 'NO') marcas.push(t.avisoEntregado === 'SI' ? '<span class="marca verde">✅ Aviso entregado</span>' : '<span class="marca rojo">❌ Aviso NO entregado</span>');
+    if (t.tipo === 'AVISO') {
+      marcas.push(t.entregaAviso === 'FOTO'
+        ? `<span class="marca verde">Aviso entregado · <a href="https://drive.google.com/file/d/${encodeURIComponent(t.fotoAvisoId)}/view" target="_blank" rel="noopener">ver foto</a></span>`
+        : '<span class="marca verde">Aviso entregado en mano</span>');
+    }
+    if (t.conPlanilla && !t.planillaUsada) marcas.push('<span class="marca rojo">❌ Faltó la planilla</span>');
+  }
+  if (t.planillaUsada && t.planillaPdfId) {
+    const link = `<a href="https://drive.google.com/file/d/${encodeURIComponent(t.planillaPdfId)}/view" target="_blank" rel="noopener">ver PDF</a>`;
+    marcas.push(t.conPlanilla ? `<span class="marca verde">✅ Planilla generada · ${link}</span>` : `<span class="marca amarillo">⚠️ Planilla extra · ${link}</span>`);
+  } else if (t.planillaUsada) marcas.push('<span class="marca rojo">❌ Faltó la planilla (el PDF no llegó)</span>');
+  return `<div class="r-tarea"><div class="r-fila1"><span class="hora">${esc(t.horario || 'Sin horario')}</span>${est}</div>
+    <div class="r-titulo">${esc(titulo || '(sin cliente)')}</div>
+    ${t.tipo !== 'FUMIGACION' ? `<div class="detalle">${esc(TIPOS[t.tipo])}</div>` : ''}
+    ${marcas.length ? `<div class="marcas">${marcas.join('')}</div>` : ''}</div>`;
+}
+
+function dibujarResumen(c, r) {
+  c.dataset.vista = 'resumen';
+  const fecha = r.fecha, min = sumarDias(hoy(), -DIAS_RESUMEN), max = hoy();
+  const tareas = r.tareas.slice().sort((a, b) => ((a.horario || '99:99') < (b.horario || '99:99') ? -1 : 1));
+  const hechas = tareas.filter((t) => t.estado === 'HECHA');
+  const cobrado = hechas.filter((t) => t.seCobra && t.abono === 'SI').reduce((s, t) => s + (Number(t.monto) || 0), 0);
+  const noCobrado = hechas.filter((t) => t.seCobra && t.abono === 'NO').reduce((s, t) => s + (Number(t.monto) || 0), 0);
+  const noHechas = tareas.filter((t) => t.estado === 'PENDIENTE' && t.fecha < hoy()).length;
+  const pasadas = tareas.filter((t) => t.estado === 'PASADA').length;
+
+  let html = `<div class="res-nav">
+      <button type="button" class="btn chico" data-dia="-1" ${fecha <= min ? 'disabled' : ''} aria-label="Día anterior">←</button>
+      <div class="res-fecha"><h2 class="dia">Resumen · ${esc(fechaLinda(fecha))}</h2>
+        <input type="date" id="res-fecha" value="${fecha}" min="${min}" max="${max}" aria-label="Elegir fecha"></div>
+      <button type="button" class="btn chico" data-dia="1" ${fecha >= max ? 'disabled' : ''} aria-label="Día siguiente">→</button>
+    </div>`;
+  if (r.actualizado) html += '<p class="res-actualizado">🔄 Actualizado: algún operario sincronizó después del aviso de las 7:00.</p>';
+  if (!tareas.length) {
+    html += '<p class="vacio">No hubo tareas este día.</p>';
+  } else {
+    html += `<div class="res-totales">
+      <div><strong>${hechas.length}</strong> de ${tareas.length} hechas</div>
+      ${noHechas ? `<div class="r-mal"><strong>${noHechas}</strong> sin hacer</div>` : ''}
+      ${pasadas ? `<div><strong>${pasadas}</strong> pasadas</div>` : ''}
+      ${cobrado ? `<div class="r-ok">Cobrado <strong>${esc(plata(cobrado))}</strong></div>` : ''}
+      ${noCobrado ? `<div class="r-mal">Sin cobrar <strong>${esc(plata(noCobrado))}</strong></div>` : ''}
+    </div>`;
+    const grupos = {};
+    tareas.forEach((t) => { (grupos[t.operarioId] = grupos[t.operarioId] || []).push(t); });
+    const orden = [...estado.operarios.map((o) => o.id), DUENO, ...Object.keys(grupos)].filter((id, i, a) => grupos[id] && a.indexOf(id) === i);
+    orden.forEach((id) => {
+      const ts = grupos[id], h = ts.filter((t) => t.estado === 'HECHA').length;
+      html += `<section class="res-op"><h3>${esc(id === DUENO ? 'Mis trabajos' : nombreOperario(id))} <small>${h} de ${ts.length} hechas</small></h3>
+        ${ts.map(lineaResumen).join('')}</section>`;
+    });
+  }
+  html += '<div id="aviso-celular" class="res-celular"></div>';
+  c.innerHTML = html;
+  const ir = (f) => { if (f >= min && f <= max) location.hash = '#/resumen/' + f; };
+  $$('button[data-dia]', c).forEach((b) => b.onclick = () => ir(sumarDias(fecha, Number(b.dataset.dia))));
+  $('#res-fecha', c).onchange = (e) => { if (e.target.value) ir(e.target.value); };
+  prepararAvisoCelular($('#aviso-celular', c));
+}
+
+// ---------- Aviso de las 7:00 en el celular (Web Push) ----------
+
+const ES_CELULAR = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+
+function claveABytes(b64) {
+  const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64.length + 3) % 4));
+  return Uint8Array.from(s, (ch) => ch.charCodeAt(0));
+}
+
+async function prepararAvisoCelular(el) {
+  if (!el) return;
+  if (!ES_CELULAR) {
+    el.innerHTML = '<p class="ayuda">🔔 El aviso de las 7:00 con el resumen llega solo a tu celular (en la PC se ve acá y en la campanita).</p>';
+    return;
+  }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window) || ES_LOCAL) {
+    el.innerHTML = '<p class="ayuda">Este navegador no puede recibir el aviso de las 7:00. Abrí la app instalada en el celular.</p>';
+    return;
+  }
+  let cfg, sub;
+  try {
+    cfg = await llamar('push.config');
+    const reg = await navigator.serviceWorker.ready;
+    sub = await reg.pushManager.getSubscription();
+  } catch { el.innerHTML = ''; return; }
+  const activo = sub && cfg.registrado && cfg.registrado.endpoint === sub.endpoint && Notification.permission === 'granted';
+  if (activo) {
+    el.innerHTML = `<p class="ayuda">🔔 Este celular recibe el aviso del resumen a las 7:00 (lunes a viernes, menos feriados).</p>
+      <button type="button" class="btn chico" id="push-probar">Probar el aviso ahora</button>`;
+    $('#push-probar', el).onclick = async () => {
+      try {
+        const r = await llamar('push.probar');
+        aviso(r.ok ? 'Listo: en unos segundos te llega el aviso' : 'No se pudo mandar el aviso (código ' + r.codigo + ')', r.ok ? 'ok' : 'error');
+      } catch (e) { aviso(e.message, 'error'); }
+    };
+    return;
+  }
+  const otro = cfg.registrado && (!sub || cfg.registrado.endpoint !== sub.endpoint);
+  el.innerHTML = `<p class="ayuda">${otro ? `Hoy el aviso llega a otro equipo (${esc(cfg.registrado.equipo || '?')}). ` : ''}Activalo para que te llegue
+      la notificación "Resumen del día" a las 7:00 en este celular, aunque la app esté cerrada.</p>
+    <button type="button" class="btn primario" id="push-activar">🔔 Recibir el aviso de las 7:00 en este celular</button>`;
+  $('#push-activar', el).onclick = async () => {
+    try {
+      const permiso = await Notification.requestPermission();
+      if (permiso !== 'granted') { aviso('Sin permiso de notificaciones no puede llegar el aviso. Activalo en los ajustes del celular.', 'error'); return; }
+      const reg = await navigator.serviceWorker.ready;
+      const viejo = await reg.pushManager.getSubscription();
+      if (viejo) await viejo.unsubscribe();
+      const nuevo = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: claveABytes(cfg.clavePublica) });
+      await llamar('push.registrar', { suscripcion: nuevo.toJSON() });
+      aviso('Listo: el aviso de las 7:00 va a llegar a este celular', 'ok');
+      prepararAvisoCelular(el);
+    } catch (e) { aviso('No se pudo activar: ' + e.message, 'error'); }
+  };
+}
+
+// ---------- Campanita ----------
+
+async function abrirCampanita() {
+  cargando(true);
+  const ns = await traerNotificaciones();
+  cargando(false);
+  const botones = ns.slice(0, 15).map((n) => ({
+    texto: `${n.leida ? '' : '● '}Resumen del ${fechaLinda(n.fecha).replace(/^(Hoy|Mañana), /, '').toLowerCase()}`,
+    valor: n.fecha, clase: 'item-notif' + (n.leida ? '' : ' sin-leer'),
+  }));
+  const sinLeer = ns.filter((n) => !n.leida).length;
+  if (sinLeer) botones.push({ texto: 'Marcar todas como leídas', valor: '__todas', clase: 'item-notif chico-texto' });
+  const r = await dialogo({
+    titulo: '🔔 Notificaciones',
+    html: ns.length ? '<p class="ayuda">Tocá una para ver el resumen de ese día.</p>'
+      : '<p class="ayuda">Todavía no hay notificaciones. Cada día hábil a las 7:00 llega el resumen del día anterior.</p>',
+    botones: botones.length ? botones : [{ texto: 'Cerrar', valor: null }],
+    volver: botones.length > 0 ? 'Cerrar' : false,
+  });
+  if (r === '__todas') {
+    try { await llamar('notificaciones.leer', {}); await traerNotificaciones(); refrescarInicio(); aviso('Listo', 'ok'); } catch (e) { aviso(e.message, 'error'); }
+    return;
+  }
+  if (r) location.hash = '#/resumen/' + r;
+}
+
+// ---------- Pedidos para el Excel (PC de casa) ----------
+
+async function vistaPedidos() {
+  const c = $('#contenido');
+  const turno = ++estado.turno;
+  c.dataset.vista = 'pedidos';
+  c.innerHTML = '<p class="vacio">Cargando…</p>';
+  try {
+    cargando(true);
+    const r = await llamar('pedidos.listar');
+    if (turno !== estado.turno) return;
+    let html = '<h2 class="dia">Pedidos para el Excel</h2>';
+    if (!r.pedidos.length) {
+      html += '<p class="vacio">No hay pedidos pendientes. ✓</p>';
+    } else {
+      html += `<p class="ayuda">Copiá el pedido y pegalo en el complemento de Claude en el Excel CONCILIACION BANCARIA (hoja Facturas-Recibos).
+        Cuando esté cargado, tocá "Pasado" y la lista se limpia.</p>
+        <pre class="pedido-texto" id="pedido-texto">${esc(r.texto)}</pre>
+        <div class="acciones">
+          <button type="button" class="btn primario" id="ped-copiar">📋 Copiar pedido</button>
+          <button type="button" class="btn verde" id="ped-pasado">✓ Pasado</button>
+        </div>`;
+    }
+    c.innerHTML = html;
+    if (!r.pedidos.length) return;
+    $('#ped-copiar', c).onclick = async () => {
+      try { await navigator.clipboard.writeText(r.texto); aviso('Pedido copiado: pegalo en el Excel', 'ok'); } catch {
+        const sel = window.getSelection(), rango = document.createRange();
+        rango.selectNodeContents($('#pedido-texto', c)); sel.removeAllRanges(); sel.addRange(rango);
+        aviso('Quedó marcado: copialo con Ctrl+C', 'info');
+      }
+    };
+    $('#ped-pasado', c).onclick = async () => {
+      if (!(await confirmar('¿Ya está cargado en el Excel?', `Se limpian ${r.pedidos.length} pedido(s) de la lista.`, 'Sí, pasado', 'Todavía no'))) return;
+      ejecutar(() => llamar('pedidos.pasados', { ids: r.pedidos.map((p) => p.id) }), 'Listo, pedidos pasados', vistaPedidos);
+    };
+  } catch (e) {
+    if (turno === estado.turno) c.innerHTML = `<p class="vacio">${esc(e.message)}</p>`;
+  } finally { cargando(false); }
 }
 
 // Para depurar desde la consola si hace falta.

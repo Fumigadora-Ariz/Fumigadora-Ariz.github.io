@@ -312,12 +312,30 @@ async function terminar() {
   const c = cuenta(p);
   if (c.falta === p.filas.length) { aviso('Marcá al menos un departamento', 'error'); return; }
   if (c.falta) {
-    const ok = await dialogo({
-      titulo: `Faltan ${c.falta} sin marcar`,
-      html: '<p>Esos quedan en blanco en la planilla. ¿La terminás igual?</p>',
-      volver: true, botones: [{ texto: 'Sí, terminar', valor: true, clase: 'verde' }],
+    // Decir CUÁLES quedaron sin marcar (por si se saltearon alguno sin querer).
+    const faltan = p.filas.map((f, i) => ({ f, i })).filter((x) => !x.f.accion);
+    const nombres = faltan.slice(0, 12).map((x) => `<strong>${esc(etiqueta(x.f))}</strong>`).join(', ')
+      + (faltan.length > 12 ? ` y ${faltan.length - 12} más` : '');
+    const r = await dialogo({
+      titulo: faltan.length === 1 ? `${etiqueta(faltan[0].f)} quedó sin completar` : `Quedaron ${faltan.length} sin completar`,
+      html: `<p>${faltan.length === 1 ? 'Ese depto' : 'Estos deptos'} no ${faltan.length === 1 ? 'tiene' : 'tienen'} ninguna opción marcada:</p>
+        <p>${nombres}</p><p>¿Te ${faltan.length === 1 ? 'lo' : 'los'} salteaste sin querer?</p>`,
+      volver: true,
+      botones: [
+        { texto: faltan.length === 1 ? 'Ir a completarlo' : 'Ir al primero', valor: 'ir', clase: 'primario' },
+        { texto: faltan.length === 1 ? 'Terminar igual (queda en blanco)' : 'Terminar igual (quedan en blanco)', valor: 'terminar' },
+      ],
     });
-    if (!ok) return;
+    if (r === 'ir') {
+      const el = $(`.pl-fila[data-i="${faltan[0].i}"]`, $('#planilla'));
+      if (el) {
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        el.classList.add('pl-falta');
+        setTimeout(() => el.classList.remove('pl-falta'), 2500);
+      }
+      return;
+    }
+    if (r !== 'terminar') return;
   }
   const envio = {
     modo: p.modo, pb: p.pb, pisos: p.pisos, letras: p.letras, unidades: p.unidades, letrasPiso: p.letrasPiso || {},
