@@ -536,7 +536,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null } = {}) {
     if (t.aviso !== 'NO') marcas.push(t.avisoEntregado === 'SI' ? '<span class="marca verde">Aviso entregado</span>' : '<span class="marca rojo">Aviso NO entregado</span>');
     if (t.tipo === 'AVISO') {
       marcas.push(t.entregaAviso === 'FOTO'
-        ? `<span class="marca verde">Aviso entregado · <a href="https://drive.google.com/file/d/${encodeURIComponent(t.fotoAvisoId)}/view" target="_blank" rel="noopener">ver foto</a></span>`
+        ? marcaFotosAviso(t)
         : '<span class="marca verde">Aviso entregado en mano</span>');
     }
     if (t.conPlanilla && !t.planillaUsada) marcas.push('<span class="marca rojo">❌ Faltó la planilla</span>');
@@ -666,7 +666,7 @@ function conectarAcciones(raiz, recargar) {
     if (acc === 'completar') {
       const datos = await preguntarCompletar(t);
       if (!datos) return;
-      const { foto, ...resto } = datos;
+      const { foto, fotos, ...resto } = datos;
       return porDetras(t, [{ id: t.id, nueva: { ...t, ...resto, estado: 'HECHA', hechaEn: new Date().toISOString().slice(0, 19) } }],
         () => llamar('tareas.completar', { id: t.id, ...datos }), 'Tarea completada', 'No se pudo marcar como completada');
     }
@@ -783,26 +783,67 @@ async function preguntarCompletar(t) {
     if (!a) return null; datos.avisoEntregado = a;
   }
   if (t.tipo === 'AVISO') {
+    const elegidas = []; // { archivo, url }
     const r = await dialogo({
       titulo: '¿Cómo entregaste el aviso?',
-      // Sin "capture": el celular deja elegir entre sacar la foto o tomarla de la galería.
-      html: `${t.detalleAviso ? `<p>${esc(t.detalleAviso.toUpperCase())}</p>` : ''}<div class="campo"><label for="foto-aviso">Foto del aviso entregado (sacala o elegila de la galería)</label>
-        <input type="file" id="foto-aviso" accept="image/*"></div>`,
+      // Sin "capture": el celular deja elegir entre sacar la foto o tomarla de la galería (una o varias).
+      html: `${t.detalleAviso ? `<p>${esc(t.detalleAviso.toUpperCase())}</p>` : ''}<div class="campo">
+        <label>Fotos del aviso entregado (sacalas o elegilas de la galería, hasta ${FOTOS_AVISO_MAX})</label>
+        <input type="file" id="foto-aviso" accept="image/*" multiple hidden>
+        <div class="fotos-aviso" id="fotos-aviso"></div>
+        <button type="button" class="btn" id="sumar-fotos">📷 Agregar fotos</button></div>`,
+      alAbrir: (d) => {
+        const input = $('#foto-aviso', d), lista = $('#fotos-aviso', d), sumar = $('#sumar-fotos', d);
+        const dibujar = () => {
+          lista.innerHTML = elegidas.map((f, i) => `<div class="foto-aviso"><img src="${f.url}" alt="Foto ${i + 1}">
+            <button type="button" class="quitar-foto" data-quitar="${i}" aria-label="Sacar foto ${i + 1}">✕</button></div>`).join('');
+          sumar.hidden = elegidas.length >= FOTOS_AVISO_MAX;
+          sumar.textContent = elegidas.length ? '📷 Agregar otra' : '📷 Agregar fotos';
+        };
+        sumar.addEventListener('click', () => input.click());
+        input.addEventListener('change', () => {
+          let nuevas = Array.from(input.files || []);
+          const lugar = FOTOS_AVISO_MAX - elegidas.length;
+          if (nuevas.length > lugar) { aviso(`Son ${FOTOS_AVISO_MAX} fotos como máximo: se agregan las primeras ${lugar}.`, 'error'); nuevas = nuevas.slice(0, lugar); }
+          nuevas.forEach((archivo) => elegidas.push({ archivo, url: URL.createObjectURL(archivo) }));
+          input.value = '';
+          dibujar();
+        });
+        lista.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-quitar]');
+          if (!b) return;
+          const [q] = elegidas.splice(Number(b.dataset.quitar), 1);
+          URL.revokeObjectURL(q.url);
+          dibujar();
+        });
+        dibujar();
+      },
       botones: [
         { texto: 'Cancelar', valor: null },
         { texto: 'Entregado en mano', valor: { entregaAviso: 'MANO' } },
         {
-          texto: 'Subir foto', clase: 'verde', validar: (d) => {
-            const f = $('#foto-aviso', d).files[0];
-            if (!f) { aviso('Elegí o sacá la foto primero', 'error'); return false; }
-            return { entregaAviso: 'FOTO', archivo: f };
+          texto: 'Subir fotos', clase: 'verde', validar: () => {
+            if (!elegidas.length) { aviso('Agregá al menos una foto primero', 'error'); return false; }
+            return { entregaAviso: 'FOTO', archivos: elegidas.map((f) => f.archivo) };
           },
         },
       ],
     });
+    elegidas.forEach((f) => URL.revokeObjectURL(f.url));
     if (!r) return null;
     datos.entregaAviso = r.entregaAviso;
-    if (r.archivo) datos.foto = await achicarFoto(r.archivo);
+    if (r.archivos) {
+      datos.fotos = [];
+      for (const archivo of r.archivos) {
+        try { datos.fotos.push(await achicarFoto(archivo)); }
+        catch {
+          const heic = /hei[cf]/i.test(archivo.type || archivo.name || '');
+          aviso(heic ? 'Una foto está en formato HEIC y no se puede usar: elegí otra o sacala de nuevo.'
+            : 'No se pudo leer una de las fotos (' + (archivo.type || 'formato desconocido') + ').', 'error');
+          return null;
+        }
+      }
+    }
   }
   if (t.tipo === 'TANQUE') {
     const obs = await pedirObservaciones(t);
@@ -812,6 +853,50 @@ async function preguntarCompletar(t) {
   datos.hechaEn = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().substring(0, 19);
   return datos;
 }
+
+const FOTOS_AVISO_MAX = 5; // el servidor no acepta más
+
+/** "Aviso entregado · ver fotos · 📤 Compartir": un solo link (la carpeta del aviso con todas sus fotos). */
+function marcaFotosAviso(t) {
+  const ids = String(t.fotoAvisoId || '').split(',').filter(Boolean);
+  const link = t.fotosCarpetaId ? `https://drive.google.com/drive/folders/${encodeURIComponent(t.fotosCarpetaId)}`
+    : `https://drive.google.com/file/d/${encodeURIComponent(ids[0] || '')}/view`;
+  const texto = ids.length > 1 ? `ver las ${ids.length} fotos` : 'ver foto';
+  return `<span class="marca verde">Aviso entregado · <a href="${link}" target="_blank" rel="noopener">${texto}</a>
+    · <button type="button" class="compartir-fotos" data-compartir-fotos="${esc(t.id)}">📤 Compartir</button></span>`;
+}
+
+/** Comparte las fotos del aviso (WhatsApp u otra app) como fotos, todas juntas. */
+async function compartirFotosAviso(id) {
+  cargando(true);
+  let fotos;
+  try { fotos = (await llamar('avisos.fotos', { id })).fotos; }
+  catch (e) { cargando(false); aviso(e.message || 'No se pudieron traer las fotos', 'error'); return; }
+  cargando(false);
+  const archivos = fotos.map((f) => {
+    const bin = atob(f.base64), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new File([bytes], f.nombre, { type: f.tipo });
+  });
+  if (navigator.canShare && navigator.canShare({ files: archivos })) {
+    try { await navigator.share({ files: archivos }); }
+    catch (e) { if (e.name !== 'AbortError') aviso('No se pudo compartir', 'error'); }
+    return;
+  }
+  // Sin "compartir" (algunas compus): se descargan.
+  archivos.forEach((a) => {
+    const url = URL.createObjectURL(a), el = document.createElement('a');
+    el.href = url; el.download = a.name; document.body.appendChild(el); el.click(); el.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  });
+  aviso('Este equipo no deja compartir: se descargaron las fotos', 'ok');
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-compartir-fotos]');
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  compartirFotosAviso(b.dataset.compartirFotos);
+});
 
 /** Achica la foto a 1600 px como máximo y la pasa a JPEG (base64). */
 function achicarFoto(archivo) {
@@ -1527,7 +1612,7 @@ function lineaResumen(t) {
     if (t.aviso !== 'NO') marcas.push(t.avisoEntregado === 'SI' ? '<span class="marca verde">✅ Aviso entregado</span>' : '<span class="marca rojo">❌ Aviso NO entregado</span>');
     if (t.tipo === 'AVISO') {
       marcas.push(t.entregaAviso === 'FOTO'
-        ? `<span class="marca verde">Aviso entregado · <a href="https://drive.google.com/file/d/${encodeURIComponent(t.fotoAvisoId)}/view" target="_blank" rel="noopener">ver foto</a></span>`
+        ? marcaFotosAviso(t)
         : '<span class="marca verde">Aviso entregado en mano</span>');
     }
     if (t.conPlanilla && !t.planillaUsada) marcas.push('<span class="marca rojo">❌ Faltó la planilla</span>');
