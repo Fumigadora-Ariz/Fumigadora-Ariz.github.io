@@ -8,6 +8,7 @@ import {
 } from './ui.js';
 import { abrirPlanilla, estadoPlanilla } from './planilla.js';
 import { traerPlanillaPrevia, alCambiarPlanilla } from './planilla-entorno.js';
+import { NOVEDADES } from './novedades.js';
 
 const DUENO = 'DUENO';
 alCambiarPlanilla(() => redibujarListas());
@@ -211,6 +212,29 @@ function cerrarSesionLocal() {
 // ---------- App ----------
 
 let appIniciada = false;
+/** Después de cada actualización, una sola vez: "Se actualizó la app" con lo nuevo. */
+const K_NOVEDADES = 'fa.novedadesVistas';
+async function mostrarNovedades() {
+  const ultima = NOVEDADES[NOVEDADES.length - 1];
+  if (!ultima) return;
+  let vista = '';
+  try { vista = localStorage.getItem(K_NOVEDADES) || ''; } catch { /* sin memoria */ }
+  if (vista >= ultima.id) return;
+  try { localStorage.setItem(K_NOVEDADES, ultima.id); } catch { /* sin memoria */ }
+  const nuevas = NOVEDADES.filter((n) => n.id > vista).slice(-3);
+  await dialogo({
+    titulo: '✨ Se actualizó la app',
+    html: (() => {
+      const lista = (xs) => `<ul class="novedades">${xs.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`;
+      const enGeneral = nuevas.flatMap((n) => n.cambios || []);
+      const deOps = nuevas.filter((n) => n.operarios && n.operarios.cambios.length);
+      return (enGeneral.length ? `<p><strong>En tu app:</strong></p>${lista(enGeneral)}` : '') +
+        deOps.map((n) => `<p><strong>📱 En la app de los operarios (${esc(n.operarios.version)}):</strong></p>${lista(n.operarios.cambios)}`).join('');
+    })(),
+    botones: [{ texto: 'Entendido', valor: true, clase: 'primario' }],
+  });
+}
+
 async function entrarALaApp() {
   estado.ocultoDesde = 0;
   mostrarPantalla('app');
@@ -227,6 +251,7 @@ async function entrarALaApp() {
       location.hash = `#/tarea?fecha=${fecha}${op ? '&op=' + op : ''}`;
     };
     setInterval(() => { if (!document.hidden && !$('#app').classList.contains('oculto')) refrescarInicio(); }, 60000);
+    setTimeout(mostrarNovedades, 800);
   }
   // Con lo guardado de la vez anterior se muestra al instante; lo nuevo llega por detrás.
   const guardado = memoria('inicio');
@@ -392,7 +417,7 @@ function precargarMes(m, salto) {
 function precargarTodo() {
   const m = estado.mesVisto || new Date(deIso(hoy()).getFullYear(), deIso(hoy()).getMonth(), 1, 12);
   precargar('tareas.listar', rangoMes(m).datos);
-  precargar('tareas.listar', { operarioId: DUENO, desde: sumarDias(hoy(), -7) }, true);
+  precargar('tareas.listar', datosMis(), true);
   precargar('tareas.pendientesDePago', {}, true);
   precargar('sesiones.listar', {}, true);
   precargarMes(m, -1); precargarMes(m, 1);
@@ -704,6 +729,11 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) 
   }
 
   const enCurso = t.estado === 'PENDIENTE' && !!t.comenzadaEn;
+  // Fotos que el operario (o vos) agregó a la tarea, con su descripción.
+  const fotosT = fotosDeTarea(t);
+  if (fotosT.length) marcas.push(marcaFotosTarea(t, fotosT));
+  const puedeFotos = t.operarioId === DUENO && conDueno && !soloVer && !t._guardando && llevaInicio(t)
+    && (enCurso || t.estado === 'HECHA') && fotosT.length < FOTOS_TAREA_MAX;
   const estadoTxt = t._guardando ? 'Guardando…' : enCurso ? '▶ En curso desde ' + horaDe(t.comenzadaEn) : atrasada ? 'Atrasada' : ESTADOS[t.estado];
   if (t.estado === 'HECHA' && t.comenzadaEn) marcas.push(`<span class="marca">Comenzó ${esc(horaDe(t.comenzadaEn))}</span>`);
   const acciones = [];
@@ -722,13 +752,15 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) 
       if (inicio && !t.comenzadaEn) {
         if (t.fecha <= hoy()) acciones.push(`<button type="button" class="btn primario chico" data-acc="comenzar" data-id="${t.id}">▶ Comencé la tarea</button>`);
       } else {
-        acciones.push(`<button type="button" class="btn verde chico" data-acc="completar" data-id="${t.id}">${inicio ? '🏁 Finalizar tarea' : '✓ Completada'}</button>`);
+        acciones.push(`<button type="button" class="btn verde chico" data-acc="completar" data-id="${t.id}">${inicio ? '🏁 Finalizar tarea' : t.tipo === 'COBRAR' ? '🏁 Tarea finalizada' : '✓ Completada'}</button>`);
       }
     }
+    if (puedeFotos) acciones.push(`<button type="button" class="btn chico" data-acc="fotos" data-id="${t.id}">📷 Agregar foto</button>`);
     acciones.push(`<button type="button" class="btn chico" data-acc="editar" data-id="${t.id}">✎ Editar</button>`);
     acciones.push(`<button type="button" class="btn chico" data-acc="pasar" data-id="${t.id}">→ Pasar</button>`);
     acciones.push(`<button type="button" class="btn chico peligro" data-acc="borrar" data-id="${t.id}">🗑 Borrar</button>`);
   } else if (['HECHA', 'PASADA'].includes(t.estado) && !t._guardando) {
+    if (puedeFotos) acciones.push(`<button type="button" class="btn chico" data-acc="fotos" data-id="${t.id}">📷 Agregar foto</button>`);
     acciones.push(`<button type="button" class="btn chico peligro" data-acc="borrar" data-id="${t.id}">🗑 Borrar</button>`);
   }
   if (soloVer) acciones.length = 0;
@@ -747,8 +779,105 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) 
     ${sub.map((x) => `<div class="detalle">${esc(x)}</div>`).join('')}
     ${notas.map((x) => `<div class="nota-t">${esc(x)}</div>`).join('')}
     ${marcas.length ? `<div class="marcas">${marcas.join('')}</div>` : ''}
+    ${listaFotosTarea(fotosT)}
     ${acciones.length ? `<div class="acciones">${acciones.join('')}</div>` : ''}
   </article>`;
+}
+
+// ---------- Fotos de la tarea (fumigación y limpieza de tanque) ----------
+const FOTOS_TAREA_MAX = 5; // el servidor no acepta más
+const DESC_FOTO_MAX = 80;
+function fotosDeTarea(t) {
+  try { const a = JSON.parse(t.fotosTarea || '[]'); return Array.isArray(a) ? a : []; } catch { return []; }
+}
+/** "📷 2 fotos · ver · 📤 Compartir": un solo link (la carpeta de la tarea). */
+function marcaFotosTarea(t, fotosT) {
+  const n = fotosT.length;
+  const ver = t.fotosTareaCarpetaId
+    ? ` · <a href="https://drive.google.com/drive/folders/${encodeURIComponent(t.fotosTareaCarpetaId)}" target="_blank" rel="noopener">ver</a>
+      · <button type="button" class="compartir-fotos" data-compartir-fotos="${esc(t.id)}" data-fotos-tarea="1">📤 Compartir</button>` : '';
+  return `<span class="marca azul">📷 ${n === 1 ? '1 foto' : n + ' fotos'}${ver}</span>`;
+}
+/** Las descripciones a la vista, para saber de qué es cada foto sin abrirla. */
+function listaFotosTarea(fotosT) {
+  return fotosT.length ? `<ul class="fotos-tarea">${fotosT.map((f) => `<li>📷 ${esc(String(f.desc || '').toUpperCase())}</li>`).join('')}</ul>` : '';
+}
+
+/** "📷 Agregar foto" en Mis trabajos: elegir (o sacar) fotos y escribir de qué es cada una. */
+async function agregarFotosDueno(t) {
+  const libres = FOTOS_TAREA_MAX - fotosDeTarea(t).length;
+  if (libres <= 0) { aviso(`Esta tarea ya tiene ${FOTOS_TAREA_MAX} fotos (es el máximo).`, 'error'); return; }
+  const elegidas = []; // { archivo, url }
+  const r = await dialogo({
+    titulo: 'Agregar foto a la tarea',
+    html: `<p>${esc(t.nombre || t.direccion || '')}</p><div class="campo">
+      <input type="file" id="fotos-t" accept="image/*" multiple hidden>
+      <div id="fotos-t-lista"></div>
+      <button type="button" class="btn" id="fotos-t-sumar">📷 Elegir o sacar fotos</button>
+      <p class="ayuda">Hasta ${libres} ${libres === 1 ? 'foto' : 'fotos'}. Cada una lleva una descripción corta (obligatoria).</p></div>`,
+    volver: true,
+    alAbrir: (d) => {
+      const input = $('#fotos-t', d), lista = $('#fotos-t-lista', d), sumar = $('#fotos-t-sumar', d);
+      const dibujar = () => {
+        const textos = $$('textarea[data-desc]', lista).map((x) => x.value);
+        lista.innerHTML = elegidas.map((f, i) => `<div class="foto-con-desc">
+          <div class="foto-aviso" data-n="📷 Foto ${i + 1}"><img src="${f.url}" alt="Foto ${i + 1}" onerror="this.remove()">
+            <button type="button" class="quitar-foto" data-quitar="${i}" aria-label="Sacar foto ${i + 1}">✕</button></div>
+          <textarea data-desc="${i}" maxlength="${DESC_FOTO_MAX}" rows="2" placeholder="¿De qué es la foto? Ej.: CAÑO ROTO EN EL SÓTANO">${esc(textos[i] || f.desc || '')}</textarea></div>`).join('');
+        sumar.hidden = elegidas.length >= libres;
+        sumar.textContent = elegidas.length ? '📷 Agregar otra' : '📷 Elegir o sacar fotos';
+        $$('textarea[data-desc]', lista).forEach((x) => x.addEventListener('input', () => {
+          x.value = x.value.toUpperCase(); elegidas[Number(x.dataset.desc)].desc = x.value;
+        }));
+      };
+      sumar.addEventListener('click', () => input.click());
+      input.addEventListener('change', () => {
+        let nuevas = Array.from(input.files || []);
+        const lugar = libres - elegidas.length;
+        if (nuevas.length > lugar) { aviso(`Se agregan las primeras ${lugar} (máximo ${FOTOS_TAREA_MAX} por tarea).`, 'error'); nuevas = nuevas.slice(0, lugar); }
+        nuevas.forEach((archivo) => elegidas.push({ archivo, url: URL.createObjectURL(archivo), desc: '' }));
+        input.value = '';
+        dibujar();
+      });
+      lista.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-quitar]');
+        if (!b) return;
+        const [q] = elegidas.splice(Number(b.dataset.quitar), 1);
+        URL.revokeObjectURL(q.url);
+        dibujar();
+      });
+      dibujar();
+    },
+    botones: [{
+      texto: 'Guardar fotos', clase: 'verde', validar: () => {
+        if (!elegidas.length) { aviso('Elegí al menos una foto', 'error'); return false; }
+        const falta = elegidas.findIndex((f) => !String(f.desc || '').trim());
+        if (falta >= 0) { aviso(`Escribí de qué es la foto ${falta + 1}`, 'error'); return false; }
+        return elegidas.map((f) => ({ archivo: f.archivo, desc: String(f.desc).trim().replace(/\s+/g, ' ').toUpperCase().slice(0, DESC_FOTO_MAX) }));
+      },
+    }],
+  });
+  elegidas.forEach((f) => URL.revokeObjectURL(f.url));
+  if (!r) return;
+  cargando(true); // las HEIC tardan unos segundos en convertirse
+  try {
+    const fotos = [];
+    for (const f of r) {
+      try { fotos.push({ fotoId: crypto.randomUUID(), desc: f.desc, ...(await achicarFoto(f.archivo)) }); }
+      catch {
+        const heic = await esHeic(f.archivo).catch(() => false);
+        aviso(heic ? 'No se pudo convertir una foto HEIC: elegí otra o sacala de nuevo.' : 'No se pudo leer una de las fotos.', 'error');
+        return;
+      }
+    }
+    const nueva = await llamar('tareas.fotos', { id: t.id, fotos });
+    tareaEnviada(t.id, nueva);
+    fotosBajadas.delete('T' + t.id);
+    aviso(fotos.length === 1 ? 'Foto guardada ✓' : `${fotos.length} fotos guardadas ✓`, 'ok');
+  } catch (e) {
+    aviso(e.message || 'No se pudieron guardar las fotos', 'error');
+  } finally { cargando(false); }
+  redibujarListas();
 }
 
 /** Fumigación y limpieza de tanque llevan "Comencé la tarea" antes de "Finalizar tarea". */
@@ -773,6 +902,7 @@ function conectarAcciones(raiz, recargar) {
     const acc = b.dataset.acc;
     if (acc === 'editar') { location.hash = '#/tarea/' + t.id; return; }
     if (acc === 'comenzar') return comenzarTareaDueno(t);
+    if (acc === 'fotos') return agregarFotosDueno(t);
     if (acc === 'planilla') {
       // Empezar a usar la planilla = ya está fumigando: cuenta como "Comencé la tarea".
       if (llevaInicio(t) && !t.comenzadaEn) comenzarTareaDueno(t, true);
@@ -1021,20 +1151,21 @@ function marcaFotosAviso(t) {
 /** Comparte las fotos del aviso (WhatsApp u otra app) como fotos, todas juntas. */
 // Las fotos se bajan antes (cuando el aviso aparece en pantalla), así "Compartir" abre al toque.
 // Quedan en memoria mientras la app está abierta (como mucho las de 15 avisos).
-const fotosBajadas = new Map(); // id de tarea -> Promise<File[]>
-function bajarFotosAviso(id) {
-  if (!fotosBajadas.has(id)) {
-    const p = llamar('avisos.fotos', { id }).then((r) => r.fotos.map((f) => {
+const fotosBajadas = new Map(); // 'A'/'T' + id de tarea -> Promise<File[]> (A = fotos del aviso, T = fotos de la tarea)
+function bajarFotosAviso(id, deTarea = false) {
+  const clave = (deTarea ? 'T' : 'A') + id;
+  if (!fotosBajadas.has(clave)) {
+    const p = llamar(deTarea ? 'tareas.verFotos' : 'avisos.fotos', { id }).then((r) => r.fotos.map((f) => {
       const bin = atob(f.base64), bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       return new File([bytes], f.nombre, { type: f.tipo });
     }));
     p.listas = false;
-    p.then(() => { p.listas = true; }, () => fotosBajadas.delete(id)); // si falla, se reintenta después
-    fotosBajadas.set(id, p);
+    p.then(() => { p.listas = true; }, () => fotosBajadas.delete(clave)); // si falla, se reintenta después
+    fotosBajadas.set(clave, p);
     if (fotosBajadas.size > 15) fotosBajadas.delete(fotosBajadas.keys().next().value);
   }
-  return fotosBajadas.get(id);
+  return fotosBajadas.get(clave);
 }
 // Cuando un botón "Compartir" se ve en pantalla, se bajan sus fotos de a una por vez.
 let colaFotos = Promise.resolve();
@@ -1042,8 +1173,8 @@ const alVerCompartir = 'IntersectionObserver' in window ? new IntersectionObserv
   vistos.forEach((v) => {
     if (!v.isIntersecting) return;
     alVerCompartir.unobserve(v.target);
-    const id = v.target.dataset.compartirFotos;
-    if (!fotosBajadas.has(id)) colaFotos = colaFotos.then(() => bajarFotosAviso(id)).catch(() => {});
+    const id = v.target.dataset.compartirFotos, deTarea = !!v.target.dataset.fotosTarea;
+    if (!fotosBajadas.has((deTarea ? 'T' : 'A') + id)) colaFotos = colaFotos.then(() => bajarFotosAviso(id, deTarea)).catch(() => {});
   });
 }) : null;
 if (alVerCompartir) {
@@ -1053,8 +1184,8 @@ if (alVerCompartir) {
   })).observe(document.body, { childList: true, subtree: true });
 }
 
-async function compartirFotosAviso(id) {
-  const p = bajarFotosAviso(id);
+async function compartirFotosAviso(id, deTarea = false) {
+  const p = bajarFotosAviso(id, deTarea);
   const yaEstaban = p.listas;
   let archivos;
   if (!yaEstaban) cargando(true);
@@ -1086,7 +1217,7 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-compartir-fotos]');
   if (!b) return;
   e.preventDefault(); e.stopPropagation();
-  compartirFotosAviso(b.dataset.compartirFotos);
+  compartirFotosAviso(b.dataset.compartirFotos, !!b.dataset.fotosTarea);
 });
 
 // Fotos HEIC (muchos celulares guardan así las de la galería): se convierten a JPG con
@@ -1140,10 +1271,13 @@ function achicarJpg(archivo) {
 
 // ---------- Mis trabajos ----------
 
+/** Lo que pide Mis trabajos: desde 60 días atrás (para ver las que quedaron pendientes). */
+function datosMis() { return { operarioId: DUENO, desde: sumarDias(hoy(), -60) }; }
+
 async function vistaMisTrabajos() {
   const c = $('#contenido');
   const turno = ++estado.turno;
-  const datos = { operarioId: DUENO, desde: sumarDias(hoy(), -7) };
+  const datos = datosMis();
   const saltar = saltarMemoria();
   const previo = saltar ? null : memoria('tareas.listar', datos);
   if (previo) dibujarMisTrabajos(c, previo.tareas);
@@ -1161,19 +1295,42 @@ async function vistaMisTrabajos() {
 function dibujarMisTrabajos(c, tareas) {
   c.dataset.vista = 'mis';
   estado.misTareas = tareas.filter((t) => t.estado !== 'BORRADA');
+  const h = hoy(), manana = sumarDias(h, 1);
   const pend = estado.misTareas.filter((t) => t.estado === 'PENDIENTE');
-  const hechas = estado.misTareas.filter((t) => t.estado !== 'PENDIENTE').reverse();
-  let html = '<h2 class="dia">Mis trabajos</h2>';
-  if (!pend.length) html += '<p class="vacio">No tenés tareas pendientes. Tocá "+ Tarea" para agregar una.</p>';
-  let ultimaFecha = '';
-  pend.forEach((t) => {
-    if (t.fecha !== ultimaFecha) { html += `<h3 class="grupo">${esc(fechaLinda(t.fecha))}</h3>`; ultimaFecha = t.fecha; }
-    html += tarjetaTarea(t);
-  });
-  if (hechas.length) {
-    html += '<h3 class="grupo">Últimos 7 días</h3>' + hechas.map((t) => tarjetaTarea(t)).join('');
+  const atrasadas = pend.filter((t) => t.fecha < h);
+  // Un cuadradito por día, como en la app de operarios: Hoy, Mañana y todos los días con tareas.
+  const dias = [h, manana, ...[...new Set(pend.filter((t) => t.fecha > manana).map((t) => t.fecha))].sort()];
+  if (!dias.includes(estado.misDia)) estado.misDia = h;
+  const dia = estado.misDia;
+  const cuantas = (f) => pend.filter((t) => t.fecha === f).length;
+  let html = '<h2 class="dia">Mis trabajos</h2><div class="dias" id="mis-dias">' + dias.map((f) => {
+    const nombre = f === h ? 'Hoy' : f === manana ? 'Mañana' : fechaLinda(f).split(' ').slice(0, 2).join(' ');
+    const n = cuantas(f);
+    return `<button type="button" class="dia-btn ${f === dia ? 'activo' : ''}" data-dia="${f}">${esc(nombre)}
+      <small>${n ? n + (n === 1 ? ' tarea' : ' tareas') : 'sin tareas'}</small></button>`;
+  }).join('') + '</div>';
+  // Las del día elegido: pendientes y, abajo, las hechas de ese día (en verde).
+  const delDia = estado.misTareas.filter((t) => t.fecha === dia && (t.estado === 'PENDIENTE' || t.estado === 'HECHA'));
+  const ordenadas = [...delDia.filter((t) => t.estado === 'PENDIENTE'), ...delDia.filter((t) => t.estado === 'HECHA')];
+  html += `<h3 class="grupo">${esc(fechaLinda(dia))}</h3>`;
+  html += ordenadas.length ? ordenadas.map((t) => tarjetaTarea(t)).join('')
+    : '<p class="vacio">No tenés tareas este día. Tocá "+ Tarea" para agregar una.</p>';
+  // Abajo: solo las que quedaron pendientes de días anteriores.
+  if (atrasadas.length) {
+    html += '<h3 class="grupo atrasadas">Pendientes de días anteriores</h3>';
+    let ultima = '';
+    atrasadas.forEach((t) => {
+      if (t.fecha !== ultima) { html += `<div class="sub-fecha">${esc(fechaLinda(t.fecha))}</div>`; ultima = t.fecha; }
+      html += tarjetaTarea(t);
+    });
   }
   c.innerHTML = html;
+  $$('#mis-dias .dia-btn', c).forEach((b) => b.onclick = () => {
+    estado.misDia = b.dataset.dia;
+    dibujarMisTrabajos(c, tareas);
+  });
+  const activo = $('#mis-dias .activo', c);
+  if (activo) activo.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   conectarAcciones(c, vistaMisTrabajos);
 }
 
@@ -1668,7 +1825,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     const id = t ? t.id : crypto.randomUUID();
     const provisional = { ...(t || {}), ...d, id, estado: t ? t.estado : 'PENDIENTE', _guardando: true };
     tareaEnviando(provisional);
-    estado.diaElegido = d.fecha;
+    estado.diaElegido = d.fecha; estado.misDia = d.fecha;
     const dd = deIso(d.fecha); estado.mesVisto = new Date(dd.getFullYear(), dd.getMonth(), 1, 12);
     location.hash = d.operarioId === DUENO ? '#/mis' : '#/agenda';
     enviarTarea(!!t, id, d, t);
@@ -1700,7 +1857,7 @@ function guardarTanda(lista) {
   const items = lista.map((d) => ({ id: crypto.randomUUID(), d }));
   items.forEach(({ id, d }) => tareaEnviando({ ...d, id, estado: 'PENDIENTE', _guardando: true }));
   const primera = lista[0];
-  estado.diaElegido = primera.fecha;
+  estado.diaElegido = primera.fecha; estado.misDia = primera.fecha;
   const dd = deIso(primera.fecha); estado.mesVisto = new Date(dd.getFullYear(), dd.getMonth(), 1, 12);
   location.hash = primera.operarioId === DUENO ? '#/mis' : '#/agenda';
   enviarTanda(items);
@@ -1934,10 +2091,24 @@ async function vistaResumen(fecha) {
 /** Una línea por tarea: qué pasó, cobro, planilla y aviso. */
 function lineaResumen(t) {
   const titulo = t.tipo === 'MANUAL' ? String(t.titulo || '').toUpperCase() : (t.nombre || t.direccion);
+  const sinHacer = t.estado === 'PENDIENTE' && t.fecha < hoy();
   const est = t.estado === 'HECHA' ? `<span class="r-ok">✅ Hecha${t.hechaEn ? ' ' + esc(horaDe(t.hechaEn)) : ''}</span>`
-    : t.estado === 'PASADA' ? `<span class="r-gris">➡️ Pasada al ${esc(fechaCorta(t.pasadaA))}</span>`
-      : t.fecha < hoy() ? '<span class="r-mal">❌ No se hizo</span>' : '<span class="r-gris">⏳ Pendiente</span>';
+    : t.estado === 'PASADA' ? '<span class="r-pasada">➡️ Pasada</span>'
+      : sinHacer ? '<span class="r-mal">❌ No se hizo</span>' : '<span class="r-gris">⏳ Pendiente</span>';
   const marcas = [];
+  if (t.estado === 'PASADA') {
+    // "Tarea del 16/12 pasada al 18/12" y, si la volvieron a pasar, dónde quedó al final.
+    const ddmm = (f) => String(f || '').slice(8, 10) + '/' + String(f || '').slice(5, 7);
+    const fin = t.destinoFinal;
+    let despues = '';
+    if (fin && fin.fecha !== t.pasadaA) {
+      despues = fin.estado === 'HECHA' ? ` · se hizo el ${ddmm(fin.fecha)}`
+        : fin.estado === 'BORRADA' ? ' · después se borró'
+          : ` · ahora está para el ${ddmm(fin.fecha)}${fin.fecha === hoy() ? ' (hoy)' : ''}`;
+    } else if (fin && fin.estado === 'HECHA') despues = ' · ya se hizo';
+    else if (fin && fin.estado === 'BORRADA') despues = ' · después se borró';
+    marcas.push(`<span class="marca amarillo">➡️ Tarea del ${esc(ddmm(t.fecha))} pasada al ${esc(ddmm(t.pasadaA))}${esc(despues)}</span>`);
+  }
   if (t.estado === 'HECHA') {
     if (t.seCobra) {
       marcas.push(t.abono === 'SI' ? `<span class="marca verde">💵 Cobró ${esc(plata(t.monto))}</span>`
@@ -1955,12 +2126,14 @@ function lineaResumen(t) {
     const link = `<a href="https://drive.google.com/file/d/${encodeURIComponent(t.planillaPdfId)}/view" target="_blank" rel="noopener">ver PDF</a>`;
     marcas.push(t.conPlanilla ? `<span class="marca verde">✅ Planilla generada · ${link}</span>` : `<span class="marca amarillo">⚠️ Planilla extra · ${link}</span>`);
   } else if (t.planillaUsada) marcas.push('<span class="marca rojo">❌ Faltó la planilla (el PDF no llegó)</span>');
-  return `<div class="r-tarea"><div class="r-fila1"><span class="hora">${esc(t.horario || 'Sin horario')}</span>${est}</div>
+  const fotosT = fotosDeTarea(t);
+  if (fotosT.length) marcas.push(marcaFotosTarea(t, fotosT));
+  return `<div class="r-tarea ${t.estado === 'PASADA' ? 'r-es-pasada' : sinHacer ? 'r-es-sinhacer' : ''}"><div class="r-fila1"><span class="hora">${esc(t.horario || 'Sin horario')}</span>${est}</div>
     <div class="r-titulo">${esc(titulo || '(sin cliente)')}</div>
     ${t.tipo !== 'FUMIGACION' ? `<div class="detalle">${esc(TIPOS[t.tipo])}</div>` : ''}
     ${t.nota ? `<div class="nota-t">📝 ${esc(t.nota.toUpperCase())}</div>` : ''}
     ${t.observaciones ? `<div class="nota-t">OBSERVACIONES DEL OPERARIO: ${esc(t.observaciones.toUpperCase())}</div>` : ''}
-    ${marcas.length ? `<div class="marcas">${marcas.join('')}</div>` : ''}</div>`;
+    ${marcas.length ? `<div class="marcas">${marcas.join('')}</div>` : ''}${listaFotosTarea(fotosT)}</div>`;
 }
 
 function dibujarResumen(c, r) {
@@ -1985,8 +2158,8 @@ function dibujarResumen(c, r) {
   } else {
     html += `<div class="res-totales">
       <div><strong>${hechas.length}</strong> de ${tareas.length} hechas</div>
-      ${noHechas ? `<div class="r-mal"><strong>${noHechas}</strong> sin hacer</div>` : ''}
-      ${pasadas ? `<div><strong>${pasadas}</strong> pasadas</div>` : ''}
+      ${noHechas ? `<button type="button" class="r-mal res-ir" data-ir="r-es-sinhacer"><strong>${noHechas}</strong> sin hacer ›</button>` : ''}
+      ${pasadas ? `<button type="button" class="res-ir r-pasada" data-ir="r-es-pasada"><strong>${pasadas}</strong> ${pasadas === 1 ? 'pasada' : 'pasadas'} ›</button>` : ''}
       ${cobrado ? `<div class="r-ok">Cobrado <strong>${esc(plata(cobrado))}</strong></div>` : ''}
       ${noCobrado ? `<div class="r-mal">Sin cobrar <strong>${esc(plata(noCobrado))}</strong></div>` : ''}
     </div>`;
@@ -2001,6 +2174,18 @@ function dibujarResumen(c, r) {
   }
   html += '<div id="aviso-celular" class="res-celular"></div>';
   c.innerHTML = html;
+  // "1 pasada ›" / "2 sin hacer ›": lleva a esas tareas y las resalta.
+  $$('button[data-ir]', c).forEach((b) => b.onclick = () => {
+    const els = $$('.' + b.dataset.ir, c);
+    if (!els.length) return;
+    els[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+    els.forEach((el) => {
+      el.classList.toggle('movida', false);
+      void el.offsetWidth;
+      el.classList.toggle('movida', true);
+      setTimeout(() => el.classList.toggle('movida', false), 2500);
+    });
+  });
   const ir = (f) => { if (f >= min && f <= max) location.hash = '#/resumen/' + f; };
   $$('button[data-dia]', c).forEach((b) => b.onclick = () => ir(sumarDias(fecha, Number(b.dataset.dia))));
   $('#res-fecha', c).onchange = (e) => { if (e.target.value) ir(e.target.value); };

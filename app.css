@@ -429,3 +429,32 @@ textarea.crece { overflow: hidden; resize: none; }
   .b-item { flex-wrap: wrap; }
   .b-estado { margin-left: 5.8rem; }
 }
+
+/* Mis trabajos: un cuadradito por día (como la app de operarios) */
+.dias { display: flex; gap: .5rem; overflow-x: auto; padding: .1rem 0 .4rem; margin-bottom: .2rem; }
+.dia-btn {
+  border: 2px solid var(--borde); background: var(--tarjeta); color: var(--texto); border-radius: 12px; padding: .5rem .9rem;
+  white-space: nowrap; min-height: 52px; cursor: pointer; text-align: center; line-height: 1.15; font: inherit; flex: 0 0 auto;
+}
+.dia-btn small { display: block; font-size: .8rem; color: var(--suave); }
+.dia-btn.activo { background: var(--azul-2); border-color: var(--azul-2); color: #fff; }
+.dia-btn.activo small { color: #dbe6f5; }
+h3.grupo.atrasadas { color: #b3261e; margin-top: 1.6rem; }
+.sub-fecha { font-size: .85rem; color: var(--suave); margin: .6rem 0 .2rem; }
+/* Fotos de la tarea (con descripción) y cartel de novedades */
+.marca.azul { background: var(--azul-claro); color: var(--texto); }
+ul.fotos-tarea { margin: .4rem 0 0; padding: .4rem .7rem .4rem 1.6rem; border-radius: 8px; background: var(--azul-claro); color: var(--texto); font-size: .85rem; list-style: none; }
+ul.fotos-tarea li { margin: .1rem 0; text-indent: -1.3rem; }
+.foto-con-desc { display: grid; grid-template-columns: 90px 1fr; gap: .6rem; align-items: start; margin-bottom: .6rem; }
+.foto-con-desc .foto-aviso { width: 90px; }
+.foto-con-desc textarea { text-transform: uppercase; min-height: 3.2rem; }
+ul.novedades { padding-left: 1.2rem; margin: .4rem 0 0; }
+ul.novedades li { margin: .45rem 0; line-height: 1.4; }
+
+/* Resumen: pasadas resaltadas y cuadritos tocables */
+.r-pasada { color: #8a6500; }
+.res-totales > button.res-ir { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 10px; padding: .45rem .7rem; font: inherit; cursor: pointer; }
+.res-totales > button.res-ir.r-pasada { border-color: #e0b300; background: #fff6cc; color: #5a4600; }
+.res-totales > button.res-ir.r-mal { border-color: var(--rojo); }
+.r-tarea.r-es-pasada { border-left: 4px solid #e0b300; padding-left: .5rem; }
+.r-tarea.movida { outline: 3px solid #e6c200; outline-offset: 2px; border-radius: 6px; transition: outline .3s; }
