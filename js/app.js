@@ -687,6 +687,25 @@ function esAtrasada(t) {
   return t.horario < hm;
 }
 
+// Teléfonos en las notas: botón verde que abre el chat de WhatsApp (para escribir o chequear el número).
+const LOGO_WPP = '<svg class="logo-wpp" viewBox="0 0 32 32" aria-hidden="true"><path fill="#25D366" d="M16 3a13 13 0 0 0-11.2 19.6L3 29l6.6-1.7A13 13 0 1 0 16 3z"/><path fill="#fff" d="M11.6 9.5c-.3-.7-.6-.7-.9-.7h-.8c-.3 0-.7.1-1 .5-.4.4-1.3 1.3-1.3 3.1s1.3 3.6 1.5 3.9c.2.2 2.6 4.1 6.4 5.6 3.2 1.2 3.8 1 4.5.9.7-.1 2.2-.9 2.5-1.8.3-.9.3-1.6.2-1.8-.1-.2-.3-.3-.7-.5l-2.4-1.2c-.3-.1-.6-.2-.8.2-.2.4-.9 1.2-1.1 1.4-.2.2-.4.3-.8.1-.4-.2-1.6-.6-3-1.9-1.1-1-1.9-2.2-2.1-2.6-.2-.4 0-.6.2-.8l.6-.7c.2-.2.3-.4.4-.6.1-.3 0-.5 0-.7l-1.4-3.3z"/></svg>';
+function numeroWhatsapp(texto) {
+  let n = texto.replace(/\D/g, '');
+  if (n.length < 8 || n.length > 13) return null;
+  if (n.startsWith('54')) n = n.slice(2);
+  if (n.startsWith('9') && n.length === 11) n = n.slice(1);
+  if (n.startsWith('0')) n = n.slice(1);
+  if (n.length === 10 && n.startsWith('15')) n = '11' + n.slice(2);
+  if (n.length === 8) n = '11' + n;
+  return n.length === 10 ? '549' + n : null;
+}
+function conWhatsapp(texto) {
+  return esc(texto).replace(/\+?\d[\d \-().]{6,20}\d/g, (m) => {
+    const wa = numeroWhatsapp(m);
+    return wa ? `<a class="btn-wpp" href="https://wa.me/${wa}" target="_blank" rel="noopener">${LOGO_WPP}<span>${m.trim()}</span></a>` : m;
+  });
+}
+
 function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) {
   const atrasada = esAtrasada(t);
   const titulo = t.tipo === 'MANUAL' ? String(t.titulo || '').toUpperCase() : (t.nombre || t.direccion);
@@ -782,7 +801,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) 
     ${corrida}${botonesMover}
     <div class="titulo">${esc(titulo || '(sin cliente)')}</div>
     ${sub.map((x) => `<div class="detalle">${esc(x)}</div>`).join('')}
-    ${notas.map((x) => `<div class="nota-t">${esc(x)}</div>`).join('')}
+    ${notas.map((x) => `<div class="nota-t">${conWhatsapp(x)}</div>`).join('')}
     ${marcas.length ? `<div class="marcas">${marcas.join('')}</div>` : ''}
     ${listaFotosTarea(fotosT)}
     ${acciones.length ? `<div class="acciones">${acciones.join('')}</div>` : ''}
@@ -2181,8 +2200,8 @@ function lineaResumen(t) {
   return `<div class="r-tarea ${t.estado === 'PASADA' ? 'r-es-pasada' : sinHacer ? 'r-es-sinhacer' : ''}"><div class="r-fila1"><span class="hora">${esc(t.horario || 'Sin horario')}</span>${est}</div>
     <div class="r-titulo">${esc(titulo || '(sin cliente)')}</div>
     ${t.tipo !== 'FUMIGACION' ? `<div class="detalle">${esc(TIPOS[t.tipo])}</div>` : ''}
-    ${t.nota ? `<div class="nota-t">📝 ${esc(t.nota.toUpperCase())}</div>` : ''}
-    ${t.observaciones ? `<div class="nota-t">OBSERVACIONES DEL OPERARIO: ${esc(t.observaciones.toUpperCase())}</div>` : ''}
+    ${t.nota ? `<div class="nota-t">📝 ${conWhatsapp(t.nota.toUpperCase())}</div>` : ''}
+    ${t.observaciones ? `<div class="nota-t">OBSERVACIONES DEL OPERARIO: ${conWhatsapp(t.observaciones.toUpperCase())}</div>` : ''}
     ${marcas.length ? `<div class="marcas">${marcas.join('')}</div>` : ''}${listaFotosTarea(fotosT)}</div>`;
 }
 

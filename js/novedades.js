@@ -41,4 +41,10 @@ export const NOVEDADES = [
       ],
     },
   },
+  {
+    id: '2026-12-17-3',
+    cambios: [
+      '💬 Los teléfonos que escribís en las notas (y los del aviso y las observaciones del operario) ahora son un botón verde de WhatsApp: tocalo y se abre el chat. Sirve para escribirles o chequear que el número esté bien. En tus tareas y en las de los operarios.',
+    ],
+  },
 ];

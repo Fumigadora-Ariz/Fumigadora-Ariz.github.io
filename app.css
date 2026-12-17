@@ -365,6 +365,10 @@ textarea.crece { overflow: hidden; resize: none; }
 
 /* Notas de la tarjeta: un punto más chicas que la dirección, con un resaltado suave. */
 .tarea .titulo { font-size: 1.05rem; }
+.nota-t .btn-wpp { display: inline-flex; align-items: center; gap: .35rem; margin: .15rem 0; padding: .2rem .6rem .2rem .35rem;
+  background: #e7f9ee; border: 2px solid #25D366; border-radius: 999px; color: #0b5c2b; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.nota-t .btn-wpp:active { background: #c9f1d8; }
+.nota-t .btn-wpp .logo-wpp { width: 1.4em; height: 1.4em; flex: none; }
 .nota-t { font-size: .95rem; margin-top: .35rem; padding: .3rem .6rem; border-radius: 8px; background: #fffbe6; border-left: 3px solid #e6c200; color: #4a3d00; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-tema="claro"]) .nota-t { background: #2a2614; border-left-color: #b89b00; color: #f3e6a6; }
