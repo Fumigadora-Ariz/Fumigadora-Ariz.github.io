@@ -421,6 +421,9 @@ function precargarTodo() {
   precargar('tareas.pendientesDePago', {}, true);
   precargar('sesiones.listar', {}, true);
   precargarMes(m, -1); precargarMes(m, 1);
+  // Resumen: las notificaciones y el resumen del día que va a abrir, así la pestaña abre al instante.
+  precargar('notificaciones.listar', {}, true)
+    .then(() => precargar('resumen.dia', { fecha: fechaDelResumen(memoria('notificaciones.listar') || []) }, true));
 }
 
 function dibujarChips() {
@@ -743,14 +746,16 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) 
       const ep = estadoPlanilla(t);
       const texto = ep.hecha ? '📋 Ver o cambiar la planilla'
         : ep.empezada ? `📋 Seguir la planilla (${ep.marcados} de ${ep.total})`
-          : t.conPlanilla ? '📋 Hacer planilla' : '📋 Usar planilla';
+          : t.conPlanilla ? (t.comenzadaEn ? '📋 Hacer la planilla' : '📋 Armar la planilla para empezar') : '📋 Usar planilla';
+      if (t.conPlanilla && !ep.hecha && !ep.empezada && !t.comenzadaEn) acciones.push('<p class="falta-planilla">Esta tarea es con planilla: primero armala.</p>');
       acciones.push(`<button type="button" class="btn chico ${!ep.hecha && t.conPlanilla ? 'primario' : ''}" data-acc="planilla" data-id="${t.id}">${texto}</button>`);
     }
     // Fumigación y limpieza de tanque: primero "Comencé la tarea" (o empezar la planilla), después "Finalizar tarea". Igual que los operarios.
     if (t.operarioId === DUENO && conDueno) {
       const inicio = llevaInicio(t);
+      const faltaArmar = t.conPlanilla && llevaPlanilla(t) && !t.planillaUsada && !estadoPlanilla(t).empezada && !estadoPlanilla(t).hecha;
       if (inicio && !t.comenzadaEn) {
-        if (t.fecha <= hoy()) acciones.push(`<button type="button" class="btn primario chico" data-acc="comenzar" data-id="${t.id}">▶ Comencé la tarea</button>`);
+        if (t.fecha <= hoy() && !faltaArmar) acciones.push(`<button type="button" class="btn primario chico" data-acc="comenzar" data-id="${t.id}">▶ Comencé la tarea</button>`);
       } else {
         acciones.push(`<button type="button" class="btn verde chico" data-acc="completar" data-id="${t.id}">${inicio ? '🏁 Finalizar tarea' : t.tipo === 'COBRAR' ? '🏁 Tarea finalizada' : '✓ Completada'}</button>`);
       }
@@ -891,6 +896,12 @@ function comenzarTareaDueno(t, callado = false) {
     callado ? '' : 'Tarea comenzada. Cuando termines tocá "Finalizar tarea".', 'No se pudo marcar como comenzada');
 }
 
+// Planilla armada en Mis trabajos = ya está fumigando: cuenta como "Comencé la tarea".
+window.addEventListener('planilla-armada', (e) => {
+  const t = buscarTarea(e.detail.id) || e.detail;
+  if (t && t.operarioId === DUENO && llevaInicio(t) && !t.comenzadaEn && t.estado === 'PENDIENTE') comenzarTareaDueno(t, true);
+});
+
 function buscarTarea(id) {
   return estado.tareasMes.find((t) => t.id === id) || (estado.misTareas || []).find((t) => t.id === id);
 }
@@ -904,8 +915,7 @@ function conectarAcciones(raiz, recargar) {
     if (acc === 'comenzar') return comenzarTareaDueno(t);
     if (acc === 'fotos') return agregarFotosDueno(t);
     if (acc === 'planilla') {
-      // Empezar a usar la planilla = ya está fumigando: cuenta como "Comencé la tarea".
-      if (llevaInicio(t) && !t.comenzadaEn) comenzarTareaDueno(t, true);
+      // Al armar la planilla cuenta como "Comencé la tarea" (evento 'planilla-armada'); solo abrirla, no.
       cargando(true);
       await traerPlanillaPrevia(t.id);
       cargando(false);
@@ -1037,10 +1047,11 @@ async function preguntarCompletar(t) {
     const ep = estadoPlanilla(t);
     const r = await dialogo({
       titulo: ep.empezada ? 'La planilla quedó sin terminar' : 'Esta tarea es con planilla de control',
-      html: `<p>${ep.empezada ? `Marcaste ${ep.marcados} de ${ep.total}.` : 'Todavía no hiciste la planilla.'}</p>`,
+      html: `<p>${ep.empezada ? `Marcaste ${ep.marcados} de ${ep.total}.` : 'Todavía no hiciste la planilla.'}</p>` +
+        (t.conPlanilla ? '<p>Es <strong>con planilla</strong>: para finalizar, completala toda y tocá "Terminar planilla".</p>' : ''),
       volver: true,
       botones: [
-        { texto: 'Terminar sin planilla', valor: 'sin' },
+        ...(t.conPlanilla ? [] : [{ texto: 'Terminar sin planilla', valor: 'sin' }]),
         { texto: ep.empezada ? '📋 Seguir la planilla' : '📋 Hacer planilla', valor: 'hacer', clase: 'primario' },
       ],
     });
@@ -1901,6 +1912,8 @@ async function vistaOperarios() {
   const turno = ++estado.turno;
   const saltar = saltarMemoria();
   const sesPrevias = memoria('sesiones.listar');
+  // La última versión publicada de la app de operarios (para "Al día" / "Desactualizada").
+  if (!infoUltima) traerUltimaVersionOperarios().then((u) => { if (u && turno === estado.turno) { infoUltima = u; dibujarOperarios(c, memoria('sesiones.listar') || []); } });
   // Al instante con lo que ya se sabe; inicio y sesiones se piden a la vez por detrás.
   if (!saltar && estado.operarios.length && sesPrevias) dibujarOperarios(c, sesPrevias);
   else if (!(saltar && c.dataset.vista === 'operarios')) { c.dataset.vista = ''; c.innerHTML = '<p class="vacio">Cargando…</p>'; }
@@ -1942,6 +1955,7 @@ function dibujarOperarios(c, sesiones) {
     html += `<div class="op ${o.habilitado ? '' : 'inhabilitado'}"><h3>${esc(o.nombre)}${o.habilitado ? '' : ' (inhabilitado)'}</h3>
       <div class="dato">Celular: ${esc(o.modelo || '—')} · ${esc(est)}</div>
       <div class="dato">Última sincronización: ${o.ultimaSync ? esc(fechaCorta(o.ultimaSync.substring(0, 10)) + ' ' + horaDe(o.ultimaSync)) : '—'}</div>
+      ${o.dispositivoEstado === 'AUTORIZADO' ? `<div class="dato version-op">${lineaVersionOperario(o)}</div>` : ''}
       <div class="acciones" style="display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.6rem">
         <button type="button" class="btn chico" data-ren="${esc(o.id)}">Editar nombre</button>
         <button type="button" class="btn chico ${o.habilitado ? 'peligro' : 'verde'}" data-hab="${esc(o.id)}">${o.habilitado ? 'Inhabilitar' : 'Habilitar'}</button>
@@ -2059,16 +2073,52 @@ async function traerNotificaciones() {
   try { return await llamarYGuardar('notificaciones.listar'); } catch { return previo || []; }
 }
 
+/** El resumen sin leer más viejo (el que acaba de avisar); si no hay ninguno sin leer, el de hoy. */
+function fechaDelResumen(ns) {
+  const sinLeer = ns.filter((x) => !x.leida);
+  return sinLeer.length ? sinLeer[sinLeer.length - 1].fecha : hoy();
+}
+
+// ---------- Versión de la app de cada operario ----------
+// La última publicada sale del mismo archivo que consultan los celulares para actualizarse.
+let ultimaOperarios = null;
+function traerUltimaVersionOperarios() {
+  if (!ultimaOperarios) {
+    ultimaOperarios = fetch('https://fumigadora-ariz.github.io/operarios/version.json?t=' + Date.now(), { cache: 'no-store' })
+      .then((r) => r.json()).catch(() => { ultimaOperarios = null; return null; });
+  }
+  return ultimaOperarios;
+}
+const compararVer = (a, b) => {
+  const x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; }
+  return 0;
+};
+let infoUltima = null;
+function lineaVersionOperario(o) {
+  const u = infoUltima;
+  if (!o.versionApp) {
+    return `Versión: anterior a 1.0.23${u ? ' · <span class="ver-mal">⚠️ Desactualizada</span>' : ''}`;
+  }
+  const txt = `Versión: ${esc(o.versionApp)}${o.versionApk ? ` (APK ${esc(o.versionApk)})` : ''}`;
+  if (!u || !u.web) return txt;
+  if (compararVer(o.versionApp, u.web.version) < 0) return `${txt} · <span class="ver-mal">⚠️ Desactualizada (la última es ${esc(u.web.version)})</span>`;
+  if (u.apk && o.versionApk && compararVer(o.versionApk, u.apk.version) < 0) return `${txt} · <span class="ver-mal">⚠️ Falta instalar el APK nuevo (${esc(u.apk.version)})</span>`;
+  return `${txt} · <span class="ver-ok">✅ Al día</span>`;
+}
+
 async function vistaResumen(fecha) {
   const c = $('#contenido');
   const turno = ++estado.turno;
   if (!fecha) {
     // Sin fecha (pestaña Resumen o tocar la notificación): el resumen sin leer más viejo
     // (el que acaba de avisar); si no hay ninguno sin leer, el día de hoy.
-    const ns = await traerNotificaciones();
+    // Con lo guardado se decide al instante; las notificaciones se actualizan atrás.
+    const guardadas = memoria('notificaciones.listar');
+    if (guardadas) traerNotificaciones();
+    const ns = guardadas || await traerNotificaciones();
     if (turno !== estado.turno) return;
-    const sinLeer = ns.filter((x) => !x.leida);
-    fecha = sinLeer.length ? sinLeer[sinLeer.length - 1].fecha : hoy();
+    fecha = fechaDelResumen(ns);
   }
   const previo = memoria('resumen.dia', { fecha });
   if (previo) dibujarResumen(c, previo);

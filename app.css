@@ -458,3 +458,10 @@ ul.novedades li { margin: .45rem 0; line-height: 1.4; }
 .res-totales > button.res-ir.r-mal { border-color: var(--rojo); }
 .r-tarea.r-es-pasada { border-left: 4px solid #e0b300; padding-left: .5rem; }
 .r-tarea.movida { outline: 3px solid #e6c200; outline-offset: 2px; border-radius: 6px; transition: outline .3s; }
+
+/* Operarios: versión de la app de cada celular */
+.ver-ok { color: #1e8e3e; font-weight: 600; }
+.ver-mal { color: #d93025; font-weight: 600; }
+
+/* Mis trabajos: con planilla obligatoria y sin armar */
+.falta-planilla { flex-basis: 100%; margin: .2rem 0; padding: .4rem .65rem; background: #fff6cc; border-left: 4px solid #e6c200; color: #5a4600; font-weight: 600; font-size: .92rem; }

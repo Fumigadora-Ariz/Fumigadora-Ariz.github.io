@@ -23,4 +23,22 @@ export const NOVEDADES = [
       ],
     },
   },
+  {
+    id: '2026-12-17-2',
+    cambios: [
+      '⚡ La pestaña Resumen abre al instante (queda cargada de antemano, como las demás).',
+      '📋 Mis trabajos: en los edificios con planilla, primero "Armar la planilla para empezar"; para finalizar hay que completarla entera.',
+      '📱 Operarios: debajo de cada uno ves qué versión de la app tiene y si está ✅ al día o ⚠️ desactualizada (o si le falta instalar el APK nuevo). Los celulares la empiezan a mandar al recibir esta actualización.',
+    ],
+    operarios: {
+      version: '1.0.23 (APK nuevo 1.0.2)',
+      cambios: [
+        '📶 Lo que marcan sin conexión (tareas, fotos y planillas) se manda solo cuando el celular agarra wifi, aunque tengan la app cerrada (Android lo revisa cada 15 minutos o más).',
+        '📷 Fotos con la cámara y la galería nativas del celular: llegan en JPG, también las HEIC.',
+        '💬 Si la nota de la tarea tiene un teléfono, el número es un botón con el logo de WhatsApp que abre el chat.',
+        '📋 Edificios con planilla obligatoria: no pueden comenzar sin armar la planilla (o usar la de la vez pasada) ni finalizar sin completarla entera. Con planilla opcional, como antes.',
+        '⚠️ Es un APK nuevo: la app les ofrece "Descargar" e "Instalar". NO desinstalar la app vieja.',
+      ],
+    },
+  },
 ];

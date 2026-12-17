@@ -157,6 +157,9 @@ function htmlArmar() {
   return html + '</div>';
 }
 
+/** Planilla armada ("Usar la misma" o "Empezar la planilla"): la app la cuenta como "Comencé la tarea". */
+function avisarArmada(t) { window.dispatchEvent(new CustomEvent('planilla-armada', { detail: t })); }
+
 function conectarArmar(el) {
   const { t, p } = abierta;
   el.onclick = (e) => {
@@ -170,6 +173,7 @@ function conectarArmar(el) {
         unidades: previa.unidades || 1, letrasPiso: { ...(previa.letrasPiso || {}) } });
       armarFilas(p, previa.nombres || {});
       p.paso = 'lista';
+      avisarArmada(t);
     } else if (b.dataset.modo) p.modo = b.dataset.modo;
     else if (b.dataset.pb) { p.pb = b.dataset.pb === '1'; ordenarLetrasPiso(p); }
     else if (b.dataset.mas || b.dataset.menos) {
@@ -186,6 +190,7 @@ function conectarArmar(el) {
       const previa = planillaPrevia(t.id);
       armarFilas(p, previa && previa.modo === p.modo ? previa.nombres || {} : {});
       p.paso = 'lista';
+      avisarArmada(t);
     }
     guardar(); dibujar();
     if (p.paso === 'lista') el.scrollTop = 0;
@@ -319,9 +324,12 @@ async function terminar() {
     const r = await dialogo({
       titulo: faltan.length === 1 ? `${etiqueta(faltan[0].f)} quedó sin completar` : `Quedaron ${faltan.length} sin completar`,
       html: `<p>${faltan.length === 1 ? 'Ese depto' : 'Estos deptos'} no ${faltan.length === 1 ? 'tiene' : 'tienen'} ninguna opción marcada:</p>
-        <p>${nombres}</p><p>¿Te ${faltan.length === 1 ? 'lo' : 'los'} salteaste sin querer?</p>`,
+        <p>${nombres}</p>${t.conPlanilla ? '<p>Este edificio es <strong>con planilla</strong>: hay que completar todos (fumigó, no quiso o no había nadie).</p>' : `<p>¿Te ${faltan.length === 1 ? 'lo' : 'los'} salteaste sin querer?</p>`}`,
       volver: true,
-      botones: [
+      // Edificio con planilla obligatoria: hay que completarla toda (cada depto: fumigó, no quiso o no había nadie).
+      botones: t.conPlanilla ? [
+        { texto: faltan.length === 1 ? 'Ir a completarlo' : 'Ir al primero', valor: 'ir', clase: 'primario' },
+      ] : [
         { texto: faltan.length === 1 ? 'Ir a completarlo' : 'Ir al primero', valor: 'ir', clase: 'primario' },
         { texto: faltan.length === 1 ? 'Terminar igual (queda en blanco)' : 'Terminar igual (quedan en blanco)', valor: 'terminar' },
       ],
