@@ -47,4 +47,10 @@ export const NOVEDADES = [
       '💬 Los teléfonos que escribís en las notas (y los del aviso y las observaciones del operario) ahora son un botón verde de WhatsApp: tocalo y se abre el chat. Sirve para escribirles o chequear que el número esté bien. En tus tareas y en las de los operarios.',
     ],
   },
+  {
+    id: '2026-12-18',
+    cambios: [
+      '🔄 En "+ Tarea", debajo del buscador de clientes: "Actualizar clientes". Si recién agregaste un cliente a la hoja, tocalo y en unos 30 segundos aparece, sin esperar la hora.',
+    ],
+  },
 ];

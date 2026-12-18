@@ -1616,8 +1616,21 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     box.innerHTML = `<div class="buscador"><input type="text" id="f-buscar" autocomplete="off"
         placeholder="Escribí calle, número o nombre…" aria-label="Buscar cliente">
       <div class="sugerencias oculto" id="sug"></div></div>
-      <button type="button" class="btn chico btn-cambio" id="cli-manual">✍️ No está en la lista: cargarlo a mano</button>`;
+      <button type="button" class="btn chico btn-cambio" id="cli-manual">✍️ No está en la lista: cargarlo a mano</button>
+      <button type="button" class="btn chico btn-cambio" id="cli-refrescar">🔄 Actualizar clientes (si recién lo agregaste a la hoja)</button>`;
     const inp = $('#f-buscar'), sug = $('#sug');
+    $('#cli-refrescar').onclick = async (e) => {
+      const b = e.currentTarget; b.disabled = true; b.textContent = '⏳ Leyendo la hoja de clientes (unos 30 segundos)…';
+      try {
+        const antes = estado.clientes.length;
+        await llamar('clientes.refrescar');
+        await asegurarClientes();
+        const nuevos = estado.clientes.length - antes;
+        aviso(nuevos > 0 ? `Clientes actualizados ✓ (${nuevos} nuevo${nuevos > 1 ? 's' : ''})` : 'Clientes actualizados ✓', 'ok');
+        if (inp.value.trim()) inp.oninput();
+      } catch (err) { aviso(err.message, 'error'); }
+      b.disabled = false; b.textContent = '🔄 Actualizar clientes (si recién lo agregaste a la hoja)';
+    };
     let lista = [];
     const elegir = (cl) => {
       cliente = cl; manual = false;
