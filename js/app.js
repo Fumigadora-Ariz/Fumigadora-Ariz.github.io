@@ -1623,13 +1623,14 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
       const b = e.currentTarget; b.disabled = true; b.textContent = '⏳ Leyendo la hoja de clientes (unos 30 segundos)…';
       try {
         const antes = estado.clientes.length;
-        await llamar('clientes.refrescar');
-        await asegurarClientes();
+        const r = await llamar('clientes.refrescar', { soloSiCambio: true });
+        await asegurarClientes(); // por si la lectura automática ya los trajo y esta pantalla tenía la lista vieja
+        if (r && r.actualizado === false && estado.clientes.length === antes) { aviso('La hoja de clientes no cambió: ya estaba al día ✓', 'ok'); return; }
         const nuevos = estado.clientes.length - antes;
         aviso(nuevos > 0 ? `Clientes actualizados ✓ (${nuevos} nuevo${nuevos > 1 ? 's' : ''})` : 'Clientes actualizados ✓', 'ok');
         if (inp.value.trim()) inp.oninput();
-      } catch (err) { aviso(err.message, 'error'); }
-      b.disabled = false; b.textContent = '🔄 Actualizar clientes (si recién lo agregaste a la hoja)';
+      } catch (err) { aviso(err.message, 'error'); } finally {
+      b.disabled = false; b.textContent = '🔄 Actualizar clientes (si recién lo agregaste a la hoja)'; }
     };
     let lista = [];
     const elegir = (cl) => {
