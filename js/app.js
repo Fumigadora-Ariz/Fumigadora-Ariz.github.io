@@ -248,19 +248,15 @@ async function mostrarNovedades() {
   let vista = '';
   try { vista = localStorage.getItem(K_NOVEDADES) || ''; } catch { /* sin memoria */ }
   if (vista >= ultima.id) return;
-  try { localStorage.setItem(K_NOVEDADES, ultima.id); } catch { /* sin memoria */ }
   const nuevas = NOVEDADES.filter((n) => n.id > vista).slice(-3);
-  await dialogo({
-    titulo: '✨ Se actualizó la app',
-    html: (() => {
-      const lista = (xs) => `<ul class="novedades">${xs.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`;
-      const enGeneral = nuevas.flatMap((n) => n.cambios || []);
-      const deOps = nuevas.filter((n) => n.operarios && n.operarios.cambios.length);
-      return (enGeneral.length ? `<p><strong>En tu app:</strong></p>${lista(enGeneral)}` : '') +
-        deOps.map((n) => `<p><strong>📱 En la app de los operarios (${esc(n.operarios.version)}):</strong></p>${lista(n.operarios.cambios)}`).join('');
-    })(),
-    botones: [{ texto: 'Entendido', valor: true, clase: 'primario' }],
-  });
+  const lista = (xs) => `<ul class="novedades">${xs.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`;
+  const enGeneral = nuevas.flatMap((n) => n.cambios || []);
+  const deOps = nuevas.filter((n) => n.operarios && Array.isArray(n.operarios.cambios) && n.operarios.cambios.length);
+  const html = (enGeneral.length ? `<p><strong>En tu app:</strong></p>${lista(enGeneral)}` : '') +
+    deOps.map((n) => `<p><strong>📱 En la app de los operarios (${esc(n.operarios.version || '')}):</strong></p>${lista(n.operarios.cambios)}`).join('');
+  // Se marca como visto recién cuando el cartel ya está armado (si algo falla, aparece la próxima vez).
+  try { localStorage.setItem(K_NOVEDADES, ultima.id); } catch { /* sin memoria */ }
+  await dialogo({ titulo: '✨ Se actualizó la app', html, botones: [{ texto: 'Entendido', valor: true, clase: 'primario' }] });
 }
 
 async function entrarALaApp() {
