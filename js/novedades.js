@@ -81,4 +81,14 @@ export const NOVEDADES = [
       'Te llega una notificación cuando un operario termina una tarea (avisa si NO ABONÓ), la pasa a otro día o cambia el orden de su día. Si manda varios cambios juntos, te llega uno solo con el resumen.',
     ],
   },
+  {
+    id: '2026-12-19-4',
+    cambios: [],
+    operarios: {
+      version: '1.0.25 (APK nuevo 1.0.4)',
+      cambios: [
+        'Cuando haya un APK nuevo les llega una notificación una vez por día (desde las 8) aunque no abran la app, hasta que lo instalen. Funciona desde este APK 1.0.4 en adelante: este lo ven al abrir la app, como siempre.',
+      ],
+    },
+  },
 ];
