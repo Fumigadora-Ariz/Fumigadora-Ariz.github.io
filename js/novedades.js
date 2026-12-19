@@ -75,4 +75,10 @@ export const NOVEDADES = [
       ],
     },
   },
+  {
+    id: '2026-12-19-3',
+    cambios: [
+      'Te llega una notificación cuando un operario termina una tarea (avisa si NO ABONÓ), la pasa a otro día o cambia el orden de su día. Si manda varios cambios juntos, te llega uno solo con el resumen.',
+    ],
+  },
 ];

@@ -2,7 +2,7 @@
 // Estrategia "abrir con lo guardado y actualizar por detrás": la app abre al instante con la
 // copia del equipo (no espera a internet) y en paralelo baja lo nuevo; la próxima vez que se
 // abre ya usa la versión nueva. Sin conexión, igual abre.
-const VERSION = 'fa-general-1.0.0-20261219-133509';
+const VERSION = 'fa-general-1.0.0-20261219-151809';
 const ARCHIVOS = [
   './', 'index.html', 'app.css', 'manifest.webmanifest',
   'js/app.js', 'js/api.js', 'js/bloqueo.js', 'js/config.js', 'js/ui.js', 'js/planilla.js', 'js/planilla-entorno.js', 'js/novedades.js',
@@ -22,19 +22,59 @@ self.addEventListener('activate', (e) => {
     .then(() => self.clients.claim()));
 });
 
-// Aviso de las 7:00 (llega sin contenido: la app trae el resumen al abrirse).
+// Aviso sin contenido: puede ser el resumen de las 7:00 o cambios de los operarios.
+// Se le pregunta al servidor cuál es (avisos.leer); sin internet o sin sesión, se muestra el del resumen.
 self.addEventListener('push', (e) => {
-  e.waitUntil(Promise.all([
-    self.registration.showNotification('Resumen del día', {
+  e.waitUntil(Promise.all([mostrarAviso(), refrescarDatos()]));
+});
+
+async function mostrarAviso() {
+  let r = null;
+  try {
+    const f = await leerFondo();
+    if (f && f.backend && f.auth) {
+      const resp = await fetch(f.backend, {
+        method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ accion: 'avisos.leer', datos: {}, auth: f.auth }),
+      });
+      const j = await resp.json();
+      if (j.ok) r = j.resultado;
+    }
+  } catch { /* sin internet: aviso genérico */ }
+  const avisos = (r && Array.isArray(r.avisos)) ? r.avisos : [];
+  const tareas = [];
+  if (avisos.length) tareas.push(avisoCambios(avisos));
+  if (!r || r.resumen || !avisos.length) {
+    tareas.push(self.registration.showNotification('Resumen del día', {
       body: 'Tocá para ver cómo fue el trabajo.',
       icon: 'iconos/icono-192.png',
       badge: 'iconos/badge-96.png',
       tag: 'resumen', renotify: true,
       data: { url: './#/resumen' },
-    }),
-    refrescarDatos(), // de paso, deja la app al día para cuando se abra
-  ]));
-});
+    }));
+  }
+  return Promise.all(tareas);
+}
+
+/** Un solo aviso con todos los cambios que todavía no viste (se suman a los del aviso anterior). */
+async function avisoCambios(nuevos) {
+  const previas = await self.registration.getNotifications({ tag: 'cambios-op' });
+  const antes = previas.flatMap((n) => (n.data && Array.isArray(n.data.items)) ? n.data.items : []);
+  const items = antes.concat(nuevos.map((a) => ({ operario: a.operario, texto: a.texto }))).slice(-30);
+  const lineas = items.map((x) => x.texto);
+  const ops = [...new Set(items.map((x) => x.operario))];
+  const titulo = lineas.length === 1 ? 'Cambio de un operario'
+    : (ops.length === 1 ? `${ops[0]} hizo ${lineas.length} cambios` : `${lineas.length} cambios de operarios`);
+  const mostrar = lineas.slice(-6);
+  const body = mostrar.join('\n') + (lineas.length > mostrar.length ? `\n…y ${lineas.length - mostrar.length} más` : '');
+  return self.registration.showNotification(titulo, {
+    body,
+    icon: 'iconos/icono-192.png',
+    badge: 'iconos/badge-96.png',
+    tag: 'cambios-op', renotify: true,
+    data: { url: './#/agenda', items },
+  });
+}
 
 // Android le da un rato a la app cada tanto (si está instalada): se trae lo último.
 self.addEventListener('periodicsync', (e) => { if (e.tag === 'al-dia') e.waitUntil(refrescarDatos()); });
