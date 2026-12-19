@@ -214,6 +214,8 @@ function htmlLista() {
       <span class="g">No hay nadie ${c.NADIE}</span><span>Faltan ${c.falta}</span></div>
     <div class="pl-cuerpo">`;
   let piso = null;
+  // Observaciones de la vez pasada: se muestran aparte (la nueva arranca vacía).
+  const antes = Object.fromEntries(((planillaPrevia(abierta.t.id) || {}).obs || []).map((o) => [o.u, o.obs]));
   p.filas.forEach((f, i) => {
     if (p.modo === 'PISO' && f.piso !== piso) {
       piso = f.piso;
@@ -222,6 +224,7 @@ function htmlLista() {
     html += `<div class="pl-fila ${f.accion || ''}" data-i="${i}">
       <div class="pl-u">${esc(etiqueta(f))}</div>
       ${f.accion === 'FUMIGO' && f.nombre ? `<div class="pl-det">Atendió: <strong>${esc(f.nombre.toUpperCase())}</strong></div>` : ''}
+      ${antes[f.u] ? `<div class="pl-det pl-antes">🕘 La vez pasada: ${esc(String(antes[f.u]).toUpperCase())}</div>` : ''}
       ${f.obs ? `<div class="pl-det">📝 ${esc(f.obs.toUpperCase())}</div>` : ''}
       <div class="pl-botones">${Object.entries(ACC).map(([k, a]) =>
         `<button type="button" class="btn ${f.accion === k ? a.clase + ' elegido' : ''}" data-a="${k}" data-i="${i}">${a.texto}</button>`).join('')}</div>

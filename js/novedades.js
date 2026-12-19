@@ -53,4 +53,23 @@ export const NOVEDADES = [
       '🔄 En "+ Tarea", debajo del buscador de clientes: "Actualizar clientes". Si recién agregaste un cliente a la hoja, tocalo y en unos 30 segundos aparece, sin esperar la hora.',
     ],
   },
+  {
+    id: '2026-12-19',
+    cambios: [
+      '🎨 Diseño nuevo: fondo azul, tarjetas blancas con borde finito y franja de color, botones con contorno. En el Resumen, líneas más marcadas entre tareas y la dirección subrayada.',
+      '📝 Mis trabajos (igual que los operarios): "Agregar observación" y "Agregar foto" en todas las tareas, durante y después. Al terminar, si no escribiste nada, te pregunta si querés agregar alguna.',
+      '🕘 Limpieza de tanque: la última observación de ese cliente aparece en la tarjeta y al elegir el cliente en "+ Tarea".',
+      '📌 Nota con teléfono: queda guardada por cliente y se precarga en la próxima tarea. Si la borrás, se olvida.',
+      '➕ Operarios: botón "Agregar operario" para sumar personal.',
+      '⚡ "Guardar" en la Agenda ya no trae todas las tareas: es más rápido.',
+      '🔄 La app se pone al día sola cuando llega el aviso de las 7:00 y cuando volvés a abrirla.',
+      '🗄️ Las tareas de más de 2 meses pasan a otra hoja (no se borra nada): el buscador las sigue encontrando.',
+    ],
+    operarios: [
+      'Mismo diseño nuevo. Observación y fotos en todas las tareas, y al terminar les pregunta si quieren agregar alguna observación.',
+      'Ven la última observación del tanque y las observaciones de la fumigación anterior (también en cada depto de la planilla).',
+      'El botón de WhatsApp dice "Enviar WhatsApp". Tienen la última semana guardada y "Días anteriores" para lo más viejo.',
+      'APK 1.0.3: sincroniza también con datos (fotos solo con wifi), avisa tareas nuevas o cambiadas con la app cerrada y recuerda sincronizar a las 21 h. El cartel para actualizar aparece una vez sin wifi y siempre con wifi hasta que actualicen.',
+    ],
+  },
 ];

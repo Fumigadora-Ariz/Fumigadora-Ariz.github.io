@@ -469,3 +469,41 @@ ul.novedades li { margin: .45rem 0; line-height: 1.4; }
 
 /* Mis trabajos: con planilla obligatoria y sin armar */
 .falta-planilla { flex-basis: 100%; margin: .2rem 0; padding: .4rem .65rem; background: #fff6cc; border-left: 4px solid #e6c200; color: #5a4600; font-weight: 600; font-size: .92rem; }
+
+/* ===== Tema (pedido 19/12/2026): fondo azul y tarjetas blancas, siempre (también con el celular en modo oscuro).
+   El fondo y lo que va directo sobre él usa letra clara; adentro de cada tarjeta/cuadro, letra oscura. ===== */
+:root { --fondo: #0d1726; }
+body { --texto: #eef3f9; --suave: #b8c6d8; }
+.tarea, .panel, .cal, .op, .res-op, .dialogo, .btn, .chip, .dia-btn, .sugerencias, .pl-paso, .pl-fila,
+.res-totales > div, .res-totales > button.res-ir, .pedido-texto, input, select, textarea {
+  --texto: #14202e; --suave: #5b6878; color: var(--texto);
+}
+/* Pestañas de abajo: oscuras como antes (no son tarjetas). */
+.pestanas { background: #15233a; border-top-color: #2a3d59; }
+
+/* ===== Diseño (elegido 19/12/2026): minimalista. Tarjetas blancas con borde finito y franja de estado a la izquierda
+   (amarilla = pendiente, roja = atrasada, verde = hecha), botones con contorno y sin relleno (el principal sí, de color). ===== */
+:root { --fondo: #27466f; }
+.tarea { border: 1px solid #dfe5ee; border-left: 6px solid #f2c200; border-radius: 16px; box-shadow: 0 4px 14px rgba(0,0,0,.14); }
+.tarea.atrasada { border-left-color: #e5484d; }
+.tarea.HECHA { border-left-color: #2fa36b; }
+.tarea.PASADA, .tarea.BORRADA { border-left-color: #9aa7b6; }
+.tarea .tipo { text-transform: uppercase; letter-spacing: 1.1px; font-weight: 700; font-size: .8rem; background: transparent; padding: 0; }
+.btn { background: #fff; border: 1px solid #c9d3df; border-radius: 12px; box-shadow: none; font-weight: 600; }
+.btn:hover { background: #f5f8fb; }
+.btn.primario, .btn.azul { background: #1d5fa8; border-color: #1d5fa8; color: #fff; }
+.btn.verde { background: #1f8a4c; border-color: #1f8a4c; color: #fff; }
+.btn.peligro { background: #fff; color: #c62828; border-color: #efb3b3; }
+.dia-btn { border: 1px solid #dfe5ee; border-radius: 12px; }
+.res-op, .panel, .op, .cal { border: 1px solid #dfe5ee; border-radius: 16px; box-shadow: 0 4px 14px rgba(0,0,0,.14); }
+.tarea .tipo.t-TANQUE, .tarea .tipo.t-MANUAL, .tarea .tipo.t-AVISO, .tarea .tipo.t-COBRAR, .tarea .tipo.t-FUMIGACION { background: transparent; }
+/* Resumen: líneas entre tareas más marcadas */
+.res-op .r-tarea { border-top: 2px solid #b9c6d6; padding: .7rem 0; }
+.res-op .r-titulo { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+
+/* Lo de la vez pasada (19/12/2026): dato aparte, no se confunde con lo nuevo */
+.dato-previo { display: block; width: 100%; text-align: left; margin: .5rem 0; padding: .55rem .75rem; border-radius: 10px;
+  background: #eef3fa; border: 1px dashed #8aa3c2; color: #1f3550; font-size: .92rem; }
+.dato-previo.boton { font: inherit; font-size: .92rem; font-weight: 600; cursor: pointer; }
+.lista-obs { padding-left: 1.1rem; margin: .4rem 0; } .lista-obs li { margin: .35rem 0; }
+.pl-antes { color: #4a5f7a; font-style: italic; }

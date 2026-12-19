@@ -1,5 +1,6 @@
 // App "Fumigadora Ariz General" (dueño).
 import { CONFIG } from './config.js';
+import { traerDelFondo } from './api.js';
 import { llamar, llamarYGuardar, memoria, tareaEnviando, tareaEnviada, tareaQuitando, tiemposServidor, sesionGuardada, guardarSesion, borrarSesion, eventos, ErrorApi } from './api.js';
 import { bloqueoDisponible, bloqueoConfigurado, configurarBloqueo, desbloquear, olvidarBloqueo } from './bloqueo.js';
 import {
@@ -7,7 +8,7 @@ import {
   aviso, dialogo, confirmar, cargando,
 } from './ui.js';
 import { abrirPlanilla, estadoPlanilla } from './planilla.js';
-import { traerPlanillaPrevia, alCambiarPlanilla } from './planilla-entorno.js';
+import { traerPlanillaPrevia, alCambiarPlanilla, planillaPrevia } from './planilla-entorno.js';
 import { NOVEDADES } from './novedades.js';
 
 const DUENO = 'DUENO';
@@ -55,7 +56,12 @@ if ('serviceWorker' in navigator && !ES_LOCAL) {
   navigator.serviceWorker.register('sw.js').then((reg) => {
     // En el celular la app casi nunca se cierra del todo: al volver a ella, fijarse si hay versión nueva.
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    pedirAlDiaPeriodico(reg);
   }).catch(() => {});
+  // El service worker trajo datos nuevos por detrás: se muestran.
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data && e.data.tipo === 'datos-al-dia') usarLoDelFondo();
+  });
   // Llegó una versión nueva: recargar para usarla ya (si no se está cargando o completando algo).
   let pendiente = false;
   const recargarSiSePuede = () => {
@@ -79,9 +85,31 @@ document.addEventListener('visibilitychange', () => {
   if (estado.ocultoDesde && Date.now() - estado.ocultoDesde > BLOQUEAR_TRAS_MS && sesionGuardada()) {
     pedirBloqueo();
   } else if (!$('#app').classList.contains('oculto')) {
+    // Al volver a la app: primero lo que se trajo por detrás (al instante) y después se pide lo nuevo
+    // de la pantalla que está abierta (antes solo se actualizaba la campanita y los números).
     refrescarInicio();
+    usarLoDelFondo().finally(() => { if (Date.now() - estado.ocultoDesde > 20000) redibujarSiSePuede(); });
   }
 });
+
+/** Lo que trajo el service worker pasa a la memoria y, si cambió algo, se redibuja la pantalla. */
+async function usarLoDelFondo() {
+  if (await traerDelFondo()) redibujarSiSePuede();
+}
+/** Redibuja la pantalla abierta (con lo guardado al instante y lo nuevo por detrás), salvo que esté cargando algo. */
+function redibujarSiSePuede() {
+  const ocupado = location.hash.startsWith('#/tarea') || $('.dialogo-fondo') || ($('#planilla') && !$('#planilla').classList.contains('oculto'))
+    || $('#app').classList.contains('oculto') || !appIniciada;
+  if (!ocupado) mostrarRuta();
+}
+/** Pide a Android que la deje actualizarse sola cada tanto (solo si está instalada; Android decide cuándo). */
+async function pedirAlDiaPeriodico(reg) {
+  try {
+    if (!('periodicSync' in reg)) return;
+    const p = await navigator.permissions.query({ name: 'periodic-background-sync' });
+    if (p.state === 'granted') await reg.periodicSync.register('al-dia', { minInterval: 60 * 60 * 1000 });
+  } catch { /* no disponible: se actualiza al abrir */ }
+}
 
 async function arrancar() {
   if (!sesionGuardada()) {
@@ -253,6 +281,8 @@ async function entrarALaApp() {
     setInterval(() => { if (!document.hidden && !$('#app').classList.contains('oculto')) refrescarInicio(); }, 60000);
     setTimeout(mostrarNovedades, 800);
   }
+  // Lo que el service worker trajo por detrás (si es más nuevo) pasa primero a la memoria.
+  await traerDelFondo();
   // Con lo guardado de la vez anterior se muestra al instante; lo nuevo llega por detrás.
   const guardado = memoria('inicio');
   if (guardado) {
@@ -269,6 +299,7 @@ async function entrarALaApp() {
 
 function aplicarInicio(r) {
   estado.operarios = r.operarios;
+  estado.notasClientes = r.notasClientes || {}; // nota con teléfono de cada cliente (se precarga en "+ Tarea")
   estado.solicitudes = r.solicitudes;
   $('#punto-operarios').textContent = r.solicitudes.length;
   $('#punto-operarios').classList.toggle('oculto', !r.solicitudes.length);
@@ -374,6 +405,7 @@ async function vistaAgenda() {
   setTimeout(() => { precargarMes(m, -1); precargarMes(m, 1); }, 1500);
   // Al instante: lo guardado (o, después de un cambio propio, lo que ya estaba en pantalla).
   const previo = saltarMemoria() ? { tareas: estado.tareasMes } : memoria('tareas.listar', datos);
+  notarPrevias(previo);
   if (previo) {
     estado.tareasMes = previo.tareas;
     dibujarGrilla(inicioGrilla, m.getMonth());
@@ -384,8 +416,9 @@ async function vistaAgenda() {
   try {
     cargando(true);
     const r = await llamarYGuardar('tareas.listar', datos);
+    notarPrevias(r);
     if (turno !== estado.turno) return; // ya se abrió otra pantalla u otro mes
-    if (previo && mismo(previo.tareas, r.tareas)) return;
+    if (previo && mismo(previo.tareas, r.tareas) && mismo(previo.obsPrevias, r.obsPrevias)) return;
     estado.tareasMes = r.tareas;
   } catch (e) {
     if (turno !== estado.turno) return;
@@ -699,6 +732,7 @@ function numeroWhatsapp(texto) {
   if (n.length === 8) n = '11' + n;
   return n.length === 10 ? '549' + n : null;
 }
+function tieneTelefono(texto) { return (String(texto || '').match(/\+?\d[\d \-().]{6,20}\d/g) || []).some((m) => !!numeroWhatsapp(m)); }
 function conWhatsapp(texto) {
   return esc(texto).replace(/\+?\d[\d \-().]{6,20}\d/g, (m) => {
     const wa = numeroWhatsapp(m);
@@ -717,7 +751,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) 
   const notas = [];
   if (t.tipo === 'AVISO' && t.detalleAviso) notas.push('AVISO: ' + t.detalleAviso.toUpperCase());
   if (t.nota) notas.push('📝 ' + t.nota.toUpperCase());
-  if (t.observaciones) notas.push('OBSERVACIONES DEL OPERARIO: ' + t.observaciones.toUpperCase());
+  if (t.observaciones) notas.push((t.operarioId === DUENO ? '📝 OBSERVACIÓN: ' : 'OBSERVACIONES DEL OPERARIO: ') + t.observaciones.toUpperCase());
 
   const marcas = [];
   if (t.clienteTipo === 'CONSORCIO' || t.clienteTipo === 'SERVICIO') marcas.push(`<span class="marca">${t.clienteTipo === 'CONSORCIO' ? 'Consorcio' : 'Servicio'}</span>`);
@@ -754,8 +788,17 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) 
   // Fotos que el operario (o vos) agregó a la tarea, con su descripción.
   const fotosT = fotosDeTarea(t);
   if (fotosT.length) marcas.push(marcaFotosTarea(t, fotosT));
-  const puedeFotos = t.operarioId === DUENO && conDueno && !soloVer && !t._guardando && llevaInicio(t)
-    && (enCurso || t.estado === 'HECHA') && fotosT.length < FOTOS_TAREA_MAX;
+  // Mis trabajos = operarios: observación y fotos en TODAS las tareas, durante (fumigación y tanque: después de "Comencé") y después.
+  const mio = t.operarioId === DUENO && conDueno && !soloVer && !t._guardando;
+  const activa = t.estado === 'HECHA' || enCurso || (t.estado === 'PENDIENTE' && !llevaInicio(t) && t.fecha <= hoy());
+  const puedeFotos = mio && activa && fotosT.length < FOTOS_TAREA_MAX;
+  const botonObs = mio && activa ? `<button type="button" class="btn chico" data-acc="obs" data-id="${t.id}">📝 ${t.observaciones ? 'Cambiar observación' : 'Agregar observación'}</button>` : '';
+  // Lo de la vez pasada, como dato aparte: tanque (última observación) y fumigación con planilla (por depto).
+  const prevTq = t.estado === 'PENDIENTE' && t.tipo === 'TANQUE' ? OBS_PREVIAS[t.id] : null;
+  const prevPl = t.estado === 'PENDIENTE' && llevaPlanilla(t) && t.operarioId === DUENO ? planillaPrevia(t.id) : null;
+  const nObsPl = prevPl && Array.isArray(prevPl.obs) ? prevPl.obs.length : 0;
+  const datosPrevios = (prevTq ? `<div class="dato-previo">🕘 <strong>Última observación (${esc(fechaCorta(prevTq.fecha))}):</strong> ${esc(prevTq.texto)}</div>` : '')
+    + (nObsPl ? `<button type="button" class="dato-previo boton" data-acc="obsprev" data-id="${t.id}">🕘 ${nObsPl === 1 ? '1 observación' : nObsPl + ' observaciones'} de la última fumigación (${esc(fechaCorta(prevPl.fecha))}) ›</button>` : '');
   const estadoTxt = t._guardando ? 'Guardando…' : enCurso ? '▶ En curso desde ' + horaDe(t.comenzadaEn) : atrasada ? 'Atrasada' : ESTADOS[t.estado];
   if (t.estado === 'HECHA' && t.comenzadaEn) marcas.push(`<span class="marca">Comenzó ${esc(horaDe(t.comenzadaEn))}</span>`);
   const acciones = [];
@@ -780,11 +823,13 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) 
       }
     }
     if (puedeFotos) acciones.push(`<button type="button" class="btn chico" data-acc="fotos" data-id="${t.id}">📷 Agregar foto</button>`);
+    if (botonObs) acciones.push(botonObs);
     acciones.push(`<button type="button" class="btn chico" data-acc="editar" data-id="${t.id}">✎ Editar</button>`);
     acciones.push(`<button type="button" class="btn chico" data-acc="pasar" data-id="${t.id}">→ Pasar</button>`);
     acciones.push(`<button type="button" class="btn chico peligro" data-acc="borrar" data-id="${t.id}">🗑 Borrar</button>`);
   } else if (['HECHA', 'PASADA'].includes(t.estado) && !t._guardando) {
     if (puedeFotos) acciones.push(`<button type="button" class="btn chico" data-acc="fotos" data-id="${t.id}">📷 Agregar foto</button>`);
+    if (botonObs) acciones.push(botonObs);
     acciones.push(`<button type="button" class="btn chico peligro" data-acc="borrar" data-id="${t.id}">🗑 Borrar</button>`);
   }
   if (soloVer) acciones.length = 0;
@@ -802,6 +847,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) 
     <div class="titulo">${esc(titulo || '(sin cliente)')}</div>
     ${sub.map((x) => `<div class="detalle">${esc(x)}</div>`).join('')}
     ${notas.map((x) => `<div class="nota-t">${conWhatsapp(x)}</div>`).join('')}
+    ${datosPrevios}
     ${marcas.length ? `<div class="marcas">${marcas.join('')}</div>` : ''}
     ${listaFotosTarea(fotosT)}
     ${acciones.length ? `<div class="acciones">${acciones.join('')}</div>` : ''}
@@ -828,6 +874,41 @@ function listaFotosTarea(fotosT) {
 }
 
 /** "📷 Agregar foto" en Mis trabajos: elegir (o sacar) fotos y escribir de qué es cada una. */
+/** Tanque: { tareaId: { fecha, texto } } con la última observación de ese cliente (lo manda el servidor con las tareas). */
+const OBS_PREVIAS = {};
+function notarPrevias(r) { if (r && r.obsPrevias) Object.assign(OBS_PREVIAS, r.obsPrevias); }
+
+/** "📝 Agregar observación" en Mis trabajos (igual que los operarios). */
+async function observacionDueno(t) {
+  const r = await dialogo({
+    titulo: '📝 Observación de la tarea',
+    html: `<p>${esc(t.nombre || t.direccion || t.titulo || '')}</p><div class="campo">
+      <textarea id="f-obs" maxlength="500" placeholder="Ej.: la tapa está rota, había cucarachas en la baulera…">${esc(t.observaciones || '')}</textarea></div>`,
+    volver: true, alAbrir: ajustarTextos,
+    botones: [{ texto: '✓ Guardar', clase: 'primario', validar: (d) => ({ obs: $('#f-obs', d).value.trim().toUpperCase() }) }],
+  });
+  if (!r || r.obs === (t.observaciones || '')) return;
+  cargando(true);
+  try {
+    tareaEnviada(t.id, await llamar('tareas.observacion', { id: t.id, texto: r.obs }));
+    aviso(r.obs ? 'Observación guardada ✓' : 'Observación borrada', 'ok');
+  } catch (e) { aviso(e.message, 'error'); }
+  finally { cargando(false); }
+  redibujarListas();
+}
+
+/** "PB-A" → "PB A", "3-B" → "3° B", "7" → "Unidad 7" (como en la planilla). */
+const etiquetaU = (u) => { const m = String(u).match(/^(PB|\d+)-(.+)$/); return m ? (m[1] === 'PB' ? 'PB ' + m[2] : m[1] + '° ' + m[2]) : 'Unidad ' + u; };
+async function verObsPrevias(t) {
+  const p = planillaPrevia(t.id);
+  if (!p || !Array.isArray(p.obs) || !p.obs.length) return;
+  await dialogo({
+    titulo: `Observaciones de la última fumigación (${fechaCorta(p.fecha)})`,
+    html: `<p>${esc(t.nombre || t.direccion || '')}</p><ul class="lista-obs">${p.obs.map((o) => `<li><strong>${esc(etiquetaU(o.u))}:</strong> ${esc(o.obs)}</li>`).join('')}</ul>`,
+    volver: true, botones: [{ texto: 'Listo', valor: true, clase: 'primario' }],
+  });
+}
+
 async function agregarFotosDueno(t) {
   const libres = FOTOS_TAREA_MAX - fotosDeTarea(t).length;
   if (libres <= 0) { aviso(`Esta tarea ya tiene ${FOTOS_TAREA_MAX} fotos (es el máximo).`, 'error'); return; }
@@ -933,6 +1014,8 @@ function conectarAcciones(raiz, recargar) {
     if (acc === 'editar') { location.hash = '#/tarea/' + t.id; return; }
     if (acc === 'comenzar') return comenzarTareaDueno(t);
     if (acc === 'fotos') return agregarFotosDueno(t);
+    if (acc === 'obs') return observacionDueno(t);
+    if (acc === 'obsprev') return verObsPrevias(t);
     if (acc === 'planilla') {
       // Al armar la planilla cuenta como "Comencé la tarea" (evento 'planilla-armada'); solo abrirla, no.
       cargando(true);
@@ -1049,9 +1132,9 @@ async function elegirFechaPasar(t) {
 /** Limpieza de tanque: observaciones opcionales al terminar. Devuelve el texto ('' si nada) o null si cancela. */
 async function pedirObservaciones(t) {
   const r = await dialogo({
-    titulo: 'Terminar limpieza de tanque',
-    html: `<p>${esc(t.nombre || t.direccion || '')}</p><div class="campo"><label for="f-obs">Observaciones (opcional)</label>
-      <textarea id="f-obs" maxlength="500" placeholder="Ej.: la tapa está rota, falta flotante…"></textarea></div>`,
+    titulo: '¿Querés agregar alguna observación?',
+    html: `<p>${esc(t.nombre || t.direccion || '')}</p><div class="campo"><label for="f-obs">Si no hay nada para contar, dejalo vacío y tocá Terminar.</label>
+      <textarea id="f-obs" maxlength="500" placeholder="Ej.: la tapa está rota, había cucarachas en la baulera…"></textarea></div>`,
     volver: true, alAbrir: ajustarTextos,
     botones: [{ texto: '✓ Terminar', clase: 'verde', validar: (d) => ({ obs: $('#f-obs', d).value.trim().toUpperCase() }) }],
   });
@@ -1157,7 +1240,7 @@ async function preguntarCompletar(t) {
       } finally { cargando(false); }
     }
   }
-  if (t.tipo === 'TANQUE') {
+  if (!t.observaciones) {
     const obs = await pedirObservaciones(t);
     if (obs === null) return null;
     if (obs) datos.observaciones = obs;
@@ -1310,21 +1393,35 @@ async function vistaMisTrabajos() {
   const datos = datosMis();
   const saltar = saltarMemoria();
   const previo = saltar ? null : memoria('tareas.listar', datos);
+  notarPrevias(previo);
   if (previo) dibujarMisTrabajos(c, previo.tareas);
   else if (!(saltar && c.dataset.vista === 'mis')) { c.dataset.vista = ''; c.innerHTML = '<p class="vacio">Cargando…</p>'; }
   try {
     cargando(true);
     const r = await llamarYGuardar('tareas.listar', datos);
-    if (turno !== estado.turno || (previo && mismo(previo.tareas, r.tareas))) return;
+    notarPrevias(r);
+    if (turno !== estado.turno || (previo && mismo(previo.tareas, r.tareas) && mismo(previo.obsPrevias, r.obsPrevias))) return;
     dibujarMisTrabajos(c, r.tareas);
   } catch (e) {
     if (turno === estado.turno && !previo) c.innerHTML = `<p class="vacio">${esc(e.message)}</p>`;
   } finally { cargando(false); }
 }
 
+/** Mis trabajos: la última planilla de cada edificio de hoy (para "N observaciones de la última fumigación"). */
+const previasPedidas = new Set();
+function traerPreviasMias(lista) {
+  const faltan = lista.filter((t) => t.estado === 'PENDIENTE' && llevaPlanilla(t) && t.fecha <= hoy() && !previasPedidas.has(t.id));
+  if (!faltan.length) return;
+  faltan.forEach((t) => previasPedidas.add(t.id));
+  Promise.all(faltan.map((t) => traerPlanillaPrevia(t.id))).then(() => {
+    if (faltan.some((t) => ((planillaPrevia(t.id) || {}).obs || []).length)) redibujarListas();
+  });
+}
+
 function dibujarMisTrabajos(c, tareas) {
   c.dataset.vista = 'mis';
   estado.misTareas = tareas.filter((t) => t.estado !== 'BORRADA');
+  traerPreviasMias(estado.misTareas);
   const h = hoy(), manana = sumarDias(h, 1);
   const pend = estado.misTareas.filter((t) => t.estado === 'PENDIENTE');
   const atrasadas = pend.filter((t) => t.fecha < h);
@@ -1489,8 +1586,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     t = buscarTarea(id);
     if (!t) {
       try {
-        const r = await llamar('tareas.listar', {});
-        t = r.tareas.find((x) => x.id === id);
+        t = await llamar('tareas.unaVez', { id }); // solo esa tarea (antes traía todas: tardaba)
       } catch (e) { aviso(e.message, 'error'); }
     }
     if (!t) { c.innerHTML = '<p class="vacio">No se encontró la tarea.</p>'; return; }
@@ -1568,7 +1664,9 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
       </div>
     </div>
     <div class="campo"><label for="f-nota">Nota (opcional)</label>
-      <textarea id="f-nota" maxlength="500">${esc(v.nota)}</textarea></div>
+      <textarea id="f-nota" maxlength="500">${esc(v.nota)}</textarea>
+      <p class="ayuda oculto" id="f-nota-guardada">📌 Es la nota guardada de este cliente: podés cambiarla o borrarla (si la borrás, se olvida).</p></div>
+    <div class="dato-previo oculto" id="f-obs-prev"></div>
     <div class="botonera">
       <button type="button" class="btn" id="f-cancelar">Cancelar</button>
       ${t ? '' : '<button type="button" class="btn" id="f-agregar">+ Agregar otra</button>'}
@@ -1639,7 +1737,13 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
       if (cl.importe != null) $('#f-monto').value = cl.importe;
       const comp = form.querySelector(`input[name=comp][value=${cl.recibo ? 'RECIBO' : 'FACTURA'}]`);
       if (comp) comp.checked = true;
-      dibujarCliente(); actualizar();
+      // Nota con teléfono guardada de este cliente: se precarga (se puede cambiar o borrar).
+      const guardada = !t && (estado.notasClientes || {})['CLI:' + cl.id];
+      if (guardada && !$('#f-nota').value.trim()) {
+        $('#f-nota').value = guardada; form.dataset.notaGuardada = guardada;
+        $('#f-nota-guardada').classList.remove('oculto');
+      }
+      dibujarCliente(); actualizar(); mostrarObsPrevia();
     };
     inp.oninput = () => {
       lista = buscarClientes(inp.value);
@@ -1720,6 +1824,23 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     $('#aviso-ayuda').textContent = avisoSel() === 'MANO' ? 'El operario lo ve resaltado con la fecha y hora que pongas.'
       : avisoSel() === 'IMPRESO' ? 'El operario lo ve en rojo y resaltado.' : '';
   }
+
+  /** Limpieza de tanque: la última observación de ese cliente, apenas se elige (dato aparte). */
+  let obsPedida = '';
+  async function mostrarObsPrevia() {
+    const box = $('#f-obs-prev');
+    const clave = cliente && tipoSel() === 'TANQUE' ? cliente.id : '';
+    if (!clave) { box.classList.add('oculto'); obsPedida = ''; return; }
+    if (clave === obsPedida) return;
+    obsPedida = clave;
+    try {
+      const o = await llamar('obs.ultima', { clienteId: clave, tipo: 'TANQUE' });
+      if (obsPedida !== clave) return;
+      box.innerHTML = o ? `🕘 <strong>Última observación de la limpieza anterior (${esc(fechaCorta(o.fecha))}):</strong> ${esc(o.texto)}` : '';
+      box.classList.toggle('oculto', !o);
+    } catch { box.classList.add('oculto'); }
+  }
+  form.addEventListener('change', (e) => { if (e.target.name === 'tipo') mostrarObsPrevia(); });
 
   // Horario y "Sin horario" se excluyen: elegir uno borra el otro.
   $('#f-hora').addEventListener('input', () => { if ($('#f-hora').value) $('#f-sinhora').checked = false; actualizar(); });
@@ -1812,6 +1933,8 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
       horario: $('#f-sinhora').checked ? '' : $('#f-hora').value,
       sinHorario: $('#f-sinhora').checked || (!HORA_OBLIGATORIA.includes(tipo) && !$('#f-hora').value),
       nota: $('#f-nota').value.trim().toUpperCase(),
+      // Borró el teléfono de la nota guardada de este cliente: se olvida.
+      olvidarNota: !!form.dataset.notaGuardada && !tieneTelefono($('#f-nota').value),
       conPlanilla: tipo === 'FUMIGACION' && !!form.querySelector('input[name=planilla][value=SI]:checked'),
       seCobra: cobra(),
       titulo: tipo === 'MANUAL' ? $('#f-titulo').value.trim().toUpperCase() : '',
@@ -1994,7 +2117,7 @@ function dibujarOperarios(c, sesiones) {
         <button type="button" class="btn chico ${o.habilitado ? 'peligro' : 'verde'}" data-hab="${esc(o.id)}">${o.habilitado ? 'Inhabilitar' : 'Habilitar'}</button>
       </div></div>`;
   });
-  html += '</div>';
+  html += '</div><button type="button" class="btn primario" id="op-nuevo" style="margin-top:.8rem">➕ Agregar operario</button>';
   html += `<h2 class="dia">Equipos con tu sesión abierta</h2><div class="panel">${sesiones.map((s) =>
     `<div style="display:flex;align-items:center;gap:.5rem;padding:.4rem 0;border-bottom:1px solid var(--borde)">
       <div style="flex:1"><strong>${esc(s.equipo)}</strong>${s.id === yo.sesionId ? ' (este equipo)' : ''}${s.esCasa ? ' · PC de casa' : ''}
@@ -2010,6 +2133,25 @@ function dibujarOperarios(c, sesiones) {
     if (!(await confirmar(ok ? `¿Autorizar el ${s.modelo} como ${s.operarioNombre}?` : `¿Rechazar el ${s.modelo}?`, '', ok ? 'Autorizar' : 'Rechazar', 'Cancelar'))) return;
     ejecutar(() => llamar('dispositivos.resolver', { id: s.id, autorizar: ok }), ok ? 'Celular autorizado' : 'Celular rechazado', vistaOperarios);
   });
+  // Operario nuevo (si sumás personal): después entra desde su celular eligiendo su nombre y lo autorizás acá.
+  $('#op-nuevo', c).onclick = async () => {
+    const nombre = await dialogo({
+      titulo: '➕ Agregar operario',
+      html: `<input type="text" id="op-nombre" maxlength="40" placeholder="Nombre (como lo van a ver)" aria-label="Nombre del operario nuevo">
+        <p class="ayuda">Después, en su celular, instala la app, elige su nombre y vos lo autorizás acá.</p>`,
+      volver: true,
+      botones: [{
+        texto: 'Agregar', clase: 'primario', validar: (d) => {
+          const v = $('#op-nombre', d).value.trim().replace(/\s+/g, ' ');
+          if (!v) { aviso('Escribí el nombre', 'error'); return false; }
+          if (estado.operarios.some((o) => o.nombre.toUpperCase() === v.toUpperCase())) { aviso('Ya hay un operario con ese nombre', 'error'); return false; }
+          return v;
+        },
+      }],
+    });
+    if (!nombre) return;
+    ejecutar(() => llamar('operarios.crear', { nombre }), `${nombre} agregado ✓`, vistaOperarios);
+  };
   $$('button[data-ren]', c).forEach((b) => b.onclick = async () => {
     const o = estado.operarios.find((x) => x.id === b.dataset.ren);
     const nuevo = await dialogo({
