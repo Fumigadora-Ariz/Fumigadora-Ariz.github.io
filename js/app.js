@@ -2271,11 +2271,14 @@ function lineaVersionOperario(o) {
   if (!o.versionApp) {
     return `Versión: anterior a 1.0.23${u ? ' · <span class="ver-mal">⚠️ Desactualizada</span>' : ''}`;
   }
-  const txt = `Versión: ${esc(o.versionApp)}${o.versionApk ? ` (APK ${esc(o.versionApk)})` : ''}`;
+  // Dos números distintos: las pantallas (se bajan solas con wifi) y el APK (hay que instalarlo).
+  const txt = `Pantallas ${esc(o.versionApp)}${o.versionApk ? ` · APK ${esc(o.versionApk)}` : ''}`;
   if (!u || !u.web) return txt;
-  if (compararVer(o.versionApp, u.web.version) < 0) return `${txt} · <span class="ver-mal">⚠️ Desactualizada (la última es ${esc(u.web.version)})</span>`;
-  if (u.apk && o.versionApk && compararVer(o.versionApk, u.apk.version) < 0) return `${txt} · <span class="ver-mal">⚠️ Falta instalar el APK nuevo (${esc(u.apk.version)})</span>`;
-  return `${txt} · <span class="ver-ok">✅ Al día</span>`;
+  const faltas = [];
+  if (compararVer(o.versionApp, u.web.version) < 0) faltas.push(`⚠️ Faltan las pantallas nuevas (${esc(u.web.version)}): se bajan solas con wifi`);
+  if (u.apk && o.versionApk && compararVer(o.versionApk, u.apk.version) < 0) faltas.push(`⚠️ Falta instalar el APK ${esc(u.apk.version)}`);
+  if (!faltas.length) return `${txt} · <span class="ver-ok">✅ Al día</span>`;
+  return `${txt}${faltas.map((f) => `<br><span class="ver-mal">${f}</span>`).join('')}`;
 }
 
 async function vistaResumen(fecha) {
