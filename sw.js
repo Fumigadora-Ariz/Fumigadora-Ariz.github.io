@@ -2,11 +2,15 @@
 // Estrategia "abrir con lo guardado y actualizar por detrás": la app abre al instante con la
 // copia del equipo (no espera a internet) y en paralelo baja lo nuevo; la próxima vez que se
 // abre ya usa la versión nueva. Sin conexión, igual abre.
-const VERSION = 'fa-general-1.0.0-20261219-213234';
+const VERSION = 'fa-general-1.0.0-20261220-130232';
 const ARCHIVOS = [
   './', 'index.html', 'app.css', 'manifest.webmanifest',
   'js/app.js', 'js/api.js', 'js/bloqueo.js', 'js/config.js', 'js/ui.js', 'js/planilla.js', 'js/planilla-entorno.js', 'js/novedades.js',
-  'iconos/icono-192.png', 'iconos/icono-512.png', 'iconos/favicon-48.png', 'iconos/apple-touch-icon.png',];
+  'iconos/icono-192.png', 'iconos/icono-512.png', 'iconos/favicon-48.png', 'iconos/apple-touch-icon.png', 'iconos/badge-96.png'];
+
+// Ícono chico de la barra de arriba (silueta blanca, el mismo que iconos/badge-96.png). Va adentro de este
+// archivo para que no haga falta bajarlo cuando llega el aviso: si no se puede bajar a tiempo, Android pone una campanita.
+const BADGE = 'data:image/png;base64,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';
 
 self.addEventListener('install', (e) => {
   // cache: 'reload' = bajarlos de verdad de internet (si no, el celular puede usar copias viejas de hasta 10 min).
@@ -48,7 +52,7 @@ async function mostrarAviso() {
     tareas.push(self.registration.showNotification('Resumen del día', {
       body: 'Tocá para ver cómo fue el trabajo.',
       icon: 'iconos/icono-192.png',
-      badge: 'iconos/badge-96.png',
+      badge: BADGE,
       tag: 'resumen', renotify: true,
       data: { url: './#/resumen' },
     }));
@@ -70,7 +74,7 @@ async function avisoCambios(nuevos) {
   return self.registration.showNotification(titulo, {
     body,
     icon: 'iconos/icono-192.png',
-    badge: 'iconos/badge-96.png',
+    badge: BADGE,
     tag: 'cambios-op', renotify: true,
     data: { url: './#/agenda', items },
   });
