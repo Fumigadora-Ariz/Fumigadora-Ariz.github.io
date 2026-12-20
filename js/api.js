@@ -34,6 +34,11 @@ export function memoria(accion, datos = {}) {
   try { return JSON.parse(localStorage.getItem(claveMemoria(accion, datos)) || 'null'); } catch { return null; }
 }
 
+/** Cambia lo guardado para ese pedido (p. ej. después de un cambio hecho al instante en la pantalla). */
+export function guardarMemoria(accion, datos, valor) {
+  try { localStorage.setItem(claveMemoria(accion, datos), JSON.stringify(valor)); } catch { /* lleno: no pasa nada */ }
+}
+
 /**
  * Después de crear o editar una tarea: la pone (o la mueve) en todas las listas de tareas guardadas
  * donde corresponde, para que se vea al instante sin volver a pedir todo.

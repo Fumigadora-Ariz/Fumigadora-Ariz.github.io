@@ -507,3 +507,43 @@ body { --texto: #eef3f9; --suave: #b8c6d8; }
 .dato-previo.boton { font: inherit; font-size: .92rem; font-weight: 600; cursor: pointer; }
 .lista-obs { padding-left: 1.1rem; margin: .4rem 0; } .lista-obs li { margin: .35rem 0; }
 .pl-antes { color: #4a5f7a; font-style: italic; }
+
+/* ===== Diseño (aprobado 19/12/2026, segunda parte) ===== */
+/* Tarjetas: el botón principal grande a lo ancho; los demás chicos, con contorno y sin relleno; borrar = solo el tachito. */
+.tarea .tipo .cli { color: #6b7a90; font-weight: 600; font-size: .72rem; letter-spacing: .04em; }
+.tarea .acciones { display: flex; flex-direction: column; flex-wrap: nowrap; gap: .4rem; margin-top: .6rem; }
+.tarea .acciones > .btn { width: 100%; min-height: 40px; padding: .45rem .6rem; font-size: 1.02rem; justify-content: center; }
+.tarea .sec { display: flex; flex-direction: column; gap: .35rem; }
+.tarea .sec-fila { display: grid; gap: .35rem; align-items: center; }
+.tarea .sec .btn { min-height: 32px; padding: .25rem .3rem; font-size: .88rem; white-space: nowrap; justify-content: center;
+  background: #fff; border: 1.5px solid #c9d5e3; color: #12335c; }
+.tarea .sec .btn.tacho { border: 0; background: none; color: #b42318; padding: .25rem .5rem; font-size: 1.1rem; }
+/* Grupos por operario en la agenda: nombre, cantidad y una línea */
+h3.grupo { display: flex; align-items: center; gap: .5rem; }
+h3.grupo::after { content: ''; flex: 1; height: 1px; background: rgba(255, 255, 255, .28); }
+h3.grupo .cuenta { font-size: .72rem; background: #ffd400; color: #12335c; border-radius: 10px; padding: 1px 8px; text-transform: none; letter-spacing: 0; font-weight: 700; }
+/* Agenda: la semana sola, con botón para ver el mes entero */
+.cal-ver-mes { display: block; width: 100%; margin-top: .35rem; background: none; border: 0; color: #1d5fa8; font: inherit; font-weight: 600; font-size: .9rem; padding: .3rem; cursor: pointer; }
+/* Resumen: encabezado azul por operario con avance, franja de color y tipo de tarea en cada línea */
+.barra-av { height: 6px; background: #e3e9f0; border-radius: 4px; overflow: hidden; }
+.barra-av i { display: block; height: 100%; background: #2fa36b; }
+.res-totales > .res-total { flex-basis: 100%; padding: .6rem .8rem; }
+.res-total strong { color: #12335c; font-size: 1.02rem; }
+.res-total .barra-av { margin-top: .45rem; }
+.res-op { padding: 0 0 .4rem; overflow: hidden; }
+.res-op > h3 { display: flex; justify-content: space-between; align-items: center; margin: 0; padding: .7rem .9rem; background: #12335c; color: #fff; font-size: 1.1rem; }
+.res-op > h3 small { color: #ffd400; font-weight: 700; font-size: .9rem; margin: 0; }
+.res-op > .barra-av { border-radius: 0; margin-bottom: .2rem; }
+.res-op .r-tarea { margin: 0 .9rem; padding: .6rem 0 .6rem .7rem; border-top: 1px solid #dfe5ee; border-left: 4px solid #f2c200; }
+.res-op > .barra-av + .r-tarea { border-top: 0; }
+.res-op .r-tarea.hecha { border-left-color: #2fa36b; }
+.res-op .r-tarea.r-es-sinhacer { border-left-color: #e5484d; }
+.res-op .r-tarea.r-es-pasada { border-left-color: #9aa7b6; }
+.r-fila1 { justify-content: flex-start; align-items: center; gap: .6rem; }
+.r-tipo { font-size: .72rem; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: #1d5fa8; }
+.r-tipo.t-TANQUE { color: #0b6e7a; } .r-tipo.t-COBRAR { color: #1f8a4c; } .r-tipo.t-AVISO { color: #b85c00; } .r-tipo.t-MANUAL { color: #6a3fb0; }
+.r-est { margin-left: auto; font-size: .85rem; padding: 1px 10px; border-radius: 10px; white-space: nowrap; }
+.r-est.pend { background: #fff3b0; color: #6b5300; }
+.r-est.ok { background: #e3f5ea; color: #1f8a4c; }
+.r-est.mal { background: #fdeaea; color: #c62828; font-weight: 600; }
+.r-est.pasada { background: #eef1f4; color: #4a5568; }

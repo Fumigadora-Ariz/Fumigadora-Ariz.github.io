@@ -1,7 +1,7 @@
 // App "Fumigadora Ariz General" (dueño).
 import { CONFIG } from './config.js';
 import { traerDelFondo } from './api.js';
-import { llamar, llamarYGuardar, memoria, tareaEnviando, tareaEnviada, tareaQuitando, tiemposServidor, sesionGuardada, guardarSesion, borrarSesion, eventos, ErrorApi } from './api.js';
+import { llamar, llamarYGuardar, memoria, guardarMemoria, tareaEnviando, tareaEnviada, tareaQuitando, tiemposServidor, sesionGuardada, guardarSesion, borrarSesion, eventos, ErrorApi } from './api.js';
 import { bloqueoDisponible, bloqueoConfigurado, configurarBloqueo, desbloquear, olvidarBloqueo } from './bloqueo.js';
 import {
   esc, $, $$, iso, hoy, deIso, sumarDias, fechaLinda, fechaCorta, nombreMes, plata, horaDe, normalizar,
@@ -128,7 +128,16 @@ function mostrarPantalla(cual) {
 
 // ---------- Entrar con Google ----------
 
+/** El script de Google se baja solo cuando hace falta entrar (no en cada apertura de la app). */
+function cargarGoogle() {
+  if ((window.google && google.accounts) || document.getElementById('gsi')) return;
+  const s = document.createElement('script');
+  s.id = 'gsi'; s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+  document.head.appendChild(s);
+}
+
 async function prepararGoogle() {
+  cargarGoogle();
   const err = $('#entrar-error');
   err.classList.add('oculto');
   let clientId = '';
@@ -389,11 +398,32 @@ async function vistaAgenda() {
       <button type="button" class="btn chico" id="mes-ant" aria-label="Mes anterior">‹</button>
       <h2>${esc(nombreMes(m.getFullYear(), m.getMonth()))}</h2>
       <button type="button" class="btn chico" id="mes-sig" aria-label="Mes siguiente">›</button></div>
-      <div class="cal-grilla" id="grilla"></div></div>
+      <div class="cal-grilla" id="grilla"></div>
+      <button type="button" class="cal-ver-mes" id="ver-mes">${estado.verMes ? 'Ver solo la semana ▴' : 'Ver el mes entero ▾'}</button></div>
     <div class="chips" id="chips"></div>
     <div id="lista-dia"><p class="vacio">Cargando…</p></div>`;
-  $('#mes-ant').onclick = () => { estado.mesVisto = new Date(m.getFullYear(), m.getMonth() - 1, 1, 12); vistaAgenda(); };
-  $('#mes-sig').onclick = () => { estado.mesVisto = new Date(m.getFullYear(), m.getMonth() + 1, 1, 12); vistaAgenda(); };
+  // Con el mes entero las flechas cambian de mes; con la semana sola, de semana.
+  const flecha = (paso) => {
+    if (estado.verMes) { estado.mesVisto = new Date(m.getFullYear(), m.getMonth() + paso, 1, 12); return vistaAgenda(); }
+    estado.diaElegido = sumarDias(estado.diaElegido, 7 * paso);
+    const dd = deIso(estado.diaElegido);
+    if (dd.getMonth() !== m.getMonth() || dd.getFullYear() !== m.getFullYear()) { estado.mesVisto = new Date(dd.getFullYear(), dd.getMonth(), 1, 12); return vistaAgenda(); }
+    dibujarGrilla(inicioGrilla, m.getMonth()); dibujarDia();
+  };
+  $('#mes-ant').onclick = () => flecha(-1);
+  $('#mes-sig').onclick = () => flecha(1);
+  $('#mes-ant').setAttribute('aria-label', estado.verMes ? 'Mes anterior' : 'Semana anterior');
+  $('#mes-sig').setAttribute('aria-label', estado.verMes ? 'Mes siguiente' : 'Semana siguiente');
+  $('#ver-mes').onclick = () => {
+    estado.verMes = !estado.verMes;
+    $('#ver-mes').textContent = estado.verMes ? 'Ver solo la semana ▴' : 'Ver el mes entero ▾';
+    // Al volver a la semana: la del día elegido (si estaba mirando otro mes, se va a ese mes).
+    const dd = deIso(estado.diaElegido);
+    if (!estado.verMes && (dd.getMonth() !== m.getMonth() || dd.getFullYear() !== m.getFullYear())) {
+      estado.mesVisto = new Date(dd.getFullYear(), dd.getMonth(), 1, 12); return vistaAgenda();
+    }
+    dibujarGrilla(inicioGrilla, m.getMonth());
+  };
   if (buscaVieja) $('#busqueda').replaceWith(buscaVieja); else dibujarBusqueda();
   dibujarChips();
   const turno = ++estado.turno;
@@ -428,7 +458,7 @@ async function vistaAgenda() {
 function rangoMes(m) {
   const inicioGrilla = new Date(m); inicioGrilla.setDate(1 - ((m.getDay() + 6) % 7)); // lunes
   const finGrilla = new Date(inicioGrilla); finGrilla.setDate(inicioGrilla.getDate() + 41);
-  return { inicioGrilla, datos: { desde: iso(inicioGrilla), hasta: iso(finGrilla) } };
+  return { inicioGrilla, datos: { desde: iso(inicioGrilla), hasta: iso(finGrilla), sinBorradas: true } };
 }
 
 /** Trae y guarda por detrás un pedido que todavía no está en el equipo (sin tocar la pantalla). */
@@ -476,10 +506,13 @@ function dibujarGrilla(inicio, mes) {
   const porDia = {};
   tareasVisibles(estado.tareasMes).forEach((t) => { porDia[t.fecha] = (porDia[t.fecha] || 0) + 1; });
   let html = ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((d) => `<div class="dsem">${d}</div>`).join('');
-  const d = new Date(inicio);
-  for (let i = 0; i < 42; i++) {
+  // Semana sola (lo normal): la del día elegido. Mes entero: 6 semanas.
+  const semana = !estado.verMes;
+  const d = semana ? deIso(estado.diaElegido) : new Date(inicio);
+  if (semana) d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // lunes
+  for (let i = 0; i < (semana ? 7 : 42); i++) {
     const s = iso(d);
-    const cls = ['cal-dia', d.getMonth() !== mes ? 'otro-mes' : '', s === hoy() ? 'hoy' : '',
+    const cls = ['cal-dia', !semana && d.getMonth() !== mes ? 'otro-mes' : '', s === hoy() ? 'hoy' : '',
       s === estado.diaElegido ? 'elegido' : '', s < hoy() ? 'pasado' : ''].join(' ');
     html += `<button type="button" class="${cls}" data-dia="${s}">${d.getDate()}${porDia[s] ? `<span class="cant">${porDia[s]}</span>` : ''}</button>`;
     d.setDate(d.getDate() + 1);
@@ -551,7 +584,8 @@ function dibujarDia() {
     lista.forEach((t) => { (grupos[t.operarioId] = grupos[t.operarioId] || []).push(t); });
     const orden = [...estado.operarios.map((o) => o.id), DUENO].filter((id) => grupos[id]);
     orden.forEach((id) => {
-      html += `<h3 class="grupo">${esc(id === DUENO ? 'Mis trabajos' : nombreOperario(id))}</h3>`;
+      const n = grupos[id].length;
+      html += `<h3 class="grupo"><span>${esc(id === DUENO ? 'Mis trabajos' : nombreOperario(id))}</span><span class="cuenta">${n} ${n === 1 ? 'tarea' : 'tareas'}</span></h3>`;
       const pend = ordenDelDia(grupos[id].filter((t) => t.estado === 'PENDIENTE'));
       const resto = grupos[id].filter((t) => t.estado !== 'PENDIENTE').sort(porHorario);
       const mueve = pend.length > 1 && pend.some((t) => !t.horario);
@@ -741,7 +775,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) 
   const titulo = t.tipo === 'MANUAL' ? String(t.titulo || '').toUpperCase() : (t.nombre || t.direccion);
   const sub = [];
   if (t.tipo === 'MANUAL' && (t.nombre || t.direccion)) sub.push(t.nombre === t.direccion ? t.nombre : [t.nombre, t.direccion].filter(Boolean).join(' — '));
-  else if (t.direccion && t.direccion !== t.nombre) sub.push(t.direccion);
+  else if (t.nombre && t.direccion && t.direccion !== t.nombre) sub.push(t.direccion); // sin nombre, la dirección ya es el título
   // Lo escrito a mano siempre en mayúscula (también en las tareas cargadas antes).
   // Notas: un poco más chicas que la dirección y resaltadas, para que se vean bien.
   const notas = [];
@@ -750,7 +784,9 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) 
   if (t.observaciones) notas.push((t.operarioId === DUENO ? '📝 OBSERVACIÓN: ' : 'OBSERVACIONES DEL OPERARIO: ') + t.observaciones.toUpperCase());
 
   const marcas = [];
-  if (t.clienteTipo === 'CONSORCIO' || t.clienteTipo === 'SERVICIO') marcas.push(`<span class="marca">${t.clienteTipo === 'CONSORCIO' ? 'Consorcio' : 'Servicio'}</span>`);
+  // Consorcio / Servicio: va al lado del tipo de tarea ("FUMIGACIÓN · SERVICIO").
+  const cli = t.clienteTipo === 'CONSORCIO' || t.clienteTipo === 'SERVICIO'
+    ? `<span class="cli"> · ${t.clienteTipo === 'CONSORCIO' ? 'Consorcio' : 'Servicio'}</span>` : '';
   if (t.conPlanilla) marcas.push('<span class="marca">Con planilla</span>');
   if (t.seCobra) marcas.push(`<span class="marca cobrar">💵 Cobrar ${esc(plata(t.monto))} · ${t.comprobante === 'RECIBO' ? 'Recibo' : 'Factura'}</span>`);
   if (t.aviso === 'MANO') marcas.push(`<span class="marca amarillo">Dejar aviso para el mes que viene A MANO${t.avisoProximo ? ': ' + esc(t.avisoProximo) : ''}</span>`);
@@ -788,7 +824,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) 
   const mio = t.operarioId === DUENO && conDueno && !soloVer && !t._guardando;
   const activa = t.estado === 'HECHA' || enCurso || (t.estado === 'PENDIENTE' && !llevaInicio(t) && t.fecha <= hoy());
   const puedeFotos = mio && activa && fotosT.length < FOTOS_TAREA_MAX;
-  const botonObs = mio && activa ? `<button type="button" class="btn chico" data-acc="obs" data-id="${t.id}">📝 ${t.observaciones ? 'Cambiar observación' : 'Agregar observación'}</button>` : '';
+  const botonObs = mio && activa ? `<button type="button" class="btn chico" data-acc="obs" data-id="${t.id}">📝 Observación</button>` : '';
   // Lo de la vez pasada, como dato aparte: tanque (última observación) y fumigación con planilla (por depto).
   const prevTq = t.estado === 'PENDIENTE' && t.tipo === 'TANQUE' ? OBS_PREVIAS[t.id] : null;
   const prevPl = t.estado === 'PENDIENTE' && llevaPlanilla(t) && t.operarioId === DUENO ? planillaPrevia(t.id) : null;
@@ -797,7 +833,12 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) 
     + (nObsPl ? `<button type="button" class="dato-previo boton" data-acc="obsprev" data-id="${t.id}">🕘 ${nObsPl === 1 ? '1 observación' : nObsPl + ' observaciones'} de la última fumigación (${esc(fechaCorta(prevPl.fecha))}) ›</button>` : '');
   const estadoTxt = t._guardando ? 'Guardando…' : enCurso ? '▶ En curso desde ' + horaDe(t.comenzadaEn) : atrasada ? 'Atrasada' : ESTADOS[t.estado];
   if (t.estado === 'HECHA' && t.comenzadaEn) marcas.push(`<span class="marca">Comenzó ${esc(horaDe(t.comenzadaEn))}</span>`);
-  const acciones = [];
+  // Botones (diseño 19/12): el principal grande a lo ancho; los demás chicos, con contorno, de a dos o tres por fila;
+  // borrar es solo el tachito rojo a la derecha.
+  const principal = [], secundarios = [], largos = [];
+  let avisoPlanilla = '', botonPlanilla = '', borrar = '';
+  const btnFoto = `<button type="button" class="btn chico" data-acc="fotos" data-id="${t.id}">📷 Foto</button>`;
+  const btnBorrar = `<button type="button" class="btn chico peligro tacho" data-acc="borrar" data-id="${t.id}" aria-label="Borrar" title="Borrar">🗑</button>`;
   if (t.estado === 'PENDIENTE' && !t._guardando) {
     // Mis trabajos: planilla de control, igual que los operarios en el celular (solo hoy o días pasados).
     if (t.operarioId === DUENO && conDueno && llevaPlanilla(t) && t.fecha <= hoy()) {
@@ -805,40 +846,55 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) 
       const texto = ep.hecha ? '📋 Ver o cambiar la planilla'
         : ep.empezada ? `📋 Seguir la planilla (${ep.marcados} de ${ep.total})`
           : t.conPlanilla ? (t.comenzadaEn ? '📋 Hacer la planilla' : '📋 Armar la planilla para empezar') : '📋 Usar planilla';
-      if (t.conPlanilla && !ep.hecha && !ep.empezada && !t.comenzadaEn) acciones.push('<p class="falta-planilla">Esta tarea es con planilla: primero armala.</p>');
-      acciones.push(`<button type="button" class="btn chico ${!ep.hecha && t.conPlanilla ? 'primario' : ''}" data-acc="planilla" data-id="${t.id}">${texto}</button>`);
+      if (t.conPlanilla && !ep.hecha && !ep.empezada && !t.comenzadaEn) avisoPlanilla = '<p class="falta-planilla">Esta tarea es con planilla: primero armala.</p>';
+      const b = `<button type="button" class="btn chico ${!ep.hecha && t.conPlanilla ? 'primario' : ''}" data-acc="planilla" data-id="${t.id}">${texto}</button>`;
+      if (!ep.hecha && t.conPlanilla) principal.push(b); else if (texto === '📋 Usar planilla') botonPlanilla = b; else largos.push(b);
     }
     // Fumigación y limpieza de tanque: primero "Comencé la tarea" (o empezar la planilla), después "Finalizar tarea". Igual que los operarios.
     if (t.operarioId === DUENO && conDueno) {
       const inicio = llevaInicio(t);
       const faltaArmar = t.conPlanilla && llevaPlanilla(t) && !t.planillaUsada && !estadoPlanilla(t).empezada && !estadoPlanilla(t).hecha;
       if (inicio && !t.comenzadaEn) {
-        if (t.fecha <= hoy() && !faltaArmar) acciones.push(`<button type="button" class="btn primario chico" data-acc="comenzar" data-id="${t.id}">▶ Comencé la tarea</button>`);
+        if (t.fecha <= hoy() && !faltaArmar) principal.push(`<button type="button" class="btn primario chico" data-acc="comenzar" data-id="${t.id}">▶ Comencé la tarea</button>`);
       } else {
-        acciones.push(`<button type="button" class="btn verde chico" data-acc="completar" data-id="${t.id}">${inicio ? '🏁 Finalizar tarea' : t.tipo === 'COBRAR' ? '🏁 Tarea finalizada' : '✓ Completada'}</button>`);
+        principal.push(`<button type="button" class="btn verde chico" data-acc="completar" data-id="${t.id}">${inicio ? '🏁 Finalizar tarea' : t.tipo === 'COBRAR' ? '🏁 Tarea finalizada' : '✓ Completada'}</button>`);
       }
     }
-    if (puedeFotos) acciones.push(`<button type="button" class="btn chico" data-acc="fotos" data-id="${t.id}">📷 Agregar foto</button>`);
-    if (botonObs) acciones.push(botonObs);
-    acciones.push(`<button type="button" class="btn chico" data-acc="editar" data-id="${t.id}">✎ Editar</button>`);
-    acciones.push(`<button type="button" class="btn chico" data-acc="pasar" data-id="${t.id}">→ Pasar</button>`);
-    acciones.push(`<button type="button" class="btn chico peligro" data-acc="borrar" data-id="${t.id}">🗑 Borrar</button>`);
+    if (puedeFotos) secundarios.push(btnFoto);
+    if (botonObs) secundarios.push(botonObs);
+    secundarios.push(`<button type="button" class="btn chico" data-acc="editar" data-id="${t.id}">✎ Editar</button>`);
+    secundarios.push(`<button type="button" class="btn chico" data-acc="pasar" data-id="${t.id}">→ Pasar</button>`);
+    borrar = btnBorrar;
   } else if (['HECHA', 'PASADA'].includes(t.estado) && !t._guardando) {
-    if (puedeFotos) acciones.push(`<button type="button" class="btn chico" data-acc="fotos" data-id="${t.id}">📷 Agregar foto</button>`);
-    if (botonObs) acciones.push(botonObs);
-    acciones.push(`<button type="button" class="btn chico peligro" data-acc="borrar" data-id="${t.id}">🗑 Borrar</button>`);
+    if (puedeFotos) secundarios.push(btnFoto);
+    if (botonObs) secundarios.push(botonObs);
+    borrar = btnBorrar;
   }
-  if (soloVer) acciones.length = 0;
-  else if (t.planillaUsada && !t.planillaPdfId && !t._guardando) {
-    acciones.unshift(`<button type="button" class="btn chico" data-acc="pdf" data-id="${t.id}">📋 Generar el PDF de la planilla</button>`);
+  // "Usar planilla" entra en la fila si hay lugar; si no, va sola arriba.
+  if (botonPlanilla) { if (secundarios.length < 3) secundarios.unshift(botonPlanilla); else largos.unshift(botonPlanilla); }
+  if (!soloVer && t.planillaUsada && !t.planillaPdfId && !t._guardando) {
+    largos.unshift(`<button type="button" class="btn chico" data-acc="pdf" data-id="${t.id}">📋 Generar el PDF de la planilla</button>`);
+  }
+  let acciones = '';
+  if (!soloVer && (principal.length || secundarios.length || largos.length || borrar)) {
+    const filas = largos.map((b) => `<div class="sec-fila" style="grid-template-columns:1fr">${b}</div>`);
+    const grupos = [];
+    if (secundarios.length <= 3) grupos.push(secundarios);
+    else for (let k = 0; k < secundarios.length; k += 2) grupos.push(secundarios.slice(k, k + 2));
+    grupos.forEach((g, k) => {
+      const ult = k === grupos.length - 1 && borrar;
+      if (!g.length && !ult) return;
+      filas.push(`<div class="sec-fila" style="grid-template-columns:${g.length ? `repeat(${g.length},1fr)` : ''}${ult ? ' auto' : ''}${!g.length ? ';justify-content:end' : ''}">${g.join('')}${ult ? borrar : ''}</div>`);
+    });
+    acciones = `<div class="acciones">${avisoPlanilla}${principal.join('')}${filas.length ? `<div class="sec">${filas.join('')}</div>` : ''}</div>`;
   }
   const botonesMover = mov ? `<div class="mover">
       <button type="button" class="btn chico" data-mov="-1" data-id="${t.id}" ${mov.subir ? '' : 'disabled'} aria-label="Subir">⬆ Subir</button>
       <button type="button" class="btn chico" data-mov="1" data-id="${t.id}" ${mov.bajar ? '' : 'disabled'} aria-label="Bajar">⬇ Bajar</button></div>` : '';
   return `<article class="tarea ${t.estado} ${atrasada ? 'atrasada' : ''} ${t._guardando ? 'guardando' : ''}" data-tarjeta="${esc(t.id)}">
-    <div class="fila1"><span class="tipo t-${t.tipo}">${esc(TIPOS[t.tipo])}</span>
+    <div class="fila1"><span class="tipo t-${t.tipo}">${esc(TIPOS[t.tipo])}${cli}</span>
       <span class="hora ${t.horario ? '' : 'sin'}">${esc(t.horario || 'Sin horario')}</span>
-      <span class="estado ${atrasada ? 'atrasada' : enCurso ? 'encurso' : t.estado}">${esc(estadoTxt)}</span></div>
+      ${estadoTxt === 'Pendiente' ? '' : `<span class="estado ${atrasada ? 'atrasada' : enCurso ? 'encurso' : t.estado}">${esc(estadoTxt)}</span>`}</div>
     ${corrida}${botonesMover}
     <div class="titulo">${esc(titulo || '(sin cliente)')}</div>
     ${sub.map((x) => `<div class="detalle">${esc(x)}</div>`).join('')}
@@ -846,7 +902,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) 
     ${datosPrevios}
     ${marcas.length ? `<div class="marcas">${marcas.join('')}</div>` : ''}
     ${listaFotosTarea(fotosT)}
-    ${acciones.length ? `<div class="acciones">${acciones.join('')}</div>` : ''}
+    ${acciones}
   </article>`;
 }
 
@@ -884,13 +940,12 @@ async function observacionDueno(t) {
     botones: [{ texto: '✓ Guardar', clase: 'primario', validar: (d) => ({ obs: $('#f-obs', d).value.trim().toUpperCase() }) }],
   });
   if (!r || r.obs === (t.observaciones || '')) return;
-  cargando(true);
-  try {
-    tareaEnviada(t.id, await llamar('tareas.observacion', { id: t.id, texto: r.obs }));
-    aviso(r.obs ? 'Observación guardada ✓' : 'Observación borrada', 'ok');
-  } catch (e) { aviso(e.message, 'error'); }
-  finally { cargando(false); }
-  redibujarListas();
+  // Al instante en la pantalla; se manda por detrás (si falla, se puede reintentar o deshacer).
+  let real = null;
+  await porDetras(t, [{ id: t.id, nueva: { ...t, observaciones: r.obs } }],
+    async () => { real = await llamar('tareas.observacion', { id: t.id, texto: r.obs }); },
+    r.obs ? 'Observación guardada ✓' : 'Observación borrada', 'No se pudo guardar la observación');
+  if (real && real.id) { tareaEnviada(t.id, real); redibujarListas(); }
 }
 
 /** "PB-A" → "PB A", "3-B" → "3° B", "7" → "Unidad 7" (como en la planilla). */
@@ -1381,7 +1436,7 @@ function achicarJpg(archivo) {
 // ---------- Mis trabajos ----------
 
 /** Lo que pide Mis trabajos: desde 60 días atrás (para ver las que quedaron pendientes). */
-function datosMis() { return { operarioId: DUENO, desde: sumarDias(hoy(), -60) }; }
+function datosMis() { return { operarioId: DUENO, desde: sumarDias(hoy(), -60), sinBorradas: true }; }
 
 async function vistaMisTrabajos() {
   const c = $('#contenido');
@@ -2224,14 +2279,26 @@ function dibujarCobros(c, lista) {
       <span class="hora">${esc(fechaCorta(t.fecha))}</span><span class="tipo">${esc(nombreOperario(t.operarioId))}</span>
       <span class="estado atrasada">${esc(plata(t.monto))}</span></div>
       <div class="titulo">${esc(t.nombre || t.direccion || t.titulo)}</div>
-      ${t.direccion && t.direccion !== t.nombre ? `<div class="detalle">${esc(t.direccion)}</div>` : ''}
+      ${t.nombre && t.direccion && t.direccion !== t.nombre ? `<div class="detalle">${esc(t.direccion)}</div>` : ''}
       <div class="marcas"><span class="marca">${t.comprobante === 'RECIBO' ? 'Recibo' : 'Factura'}</span></div>
       <div class="acciones"><button type="button" class="btn verde chico" data-cob="${esc(t.id)}">✓ Marcar cobrado</button></div></article>`).join('');
   c.innerHTML = html;
   $$('button[data-cob]', c).forEach((b) => b.onclick = async () => {
     const t = lista.find((x) => x.id === b.dataset.cob);
     if (!(await confirmar(`¿Marcar cobrado ${plata(t.monto)}?`, t.nombre || t.direccion, 'Sí, cobrado', 'No'))) return;
-    ejecutar(() => llamar('tareas.confirmarCobro', { id: t.id }), 'Marcado como cobrado', vistaCobros);
+    // Al instante: sale de la lista; se manda por detrás y, si falla, vuelve.
+    const resto = lista.filter((x) => x !== t);
+    guardarMemoria('tareas.pendientesDePago', {}, resto);
+    if (c.dataset.vista === 'cobros') dibujarCobros(c, resto);
+    aviso('Marcado como cobrado ✓', 'ok');
+    try {
+      await llamar('tareas.confirmarCobro', { id: t.id });
+      refrescarInicio();
+    } catch (e) {
+      aviso('No se pudo marcar como cobrado: ' + e.message, 'error');
+      guardarMemoria('tareas.pendientesDePago', {}, lista);
+      if (c.dataset.vista === 'cobros') dibujarCobros(c, lista);
+    }
   });
 }
 
@@ -2316,9 +2383,9 @@ async function vistaResumen(fecha) {
 function lineaResumen(t) {
   const titulo = t.tipo === 'MANUAL' ? String(t.titulo || '').toUpperCase() : (t.nombre || t.direccion);
   const sinHacer = t.estado === 'PENDIENTE' && t.fecha < hoy();
-  const est = t.estado === 'HECHA' ? `<span class="r-ok">✅ Hecha${t.hechaEn ? ' ' + esc(horaDe(t.hechaEn)) : ''}</span>`
-    : t.estado === 'PASADA' ? '<span class="r-pasada">➡️ Pasada</span>'
-      : sinHacer ? '<span class="r-mal">❌ No se hizo</span>' : '<span class="r-gris">⏳ Pendiente</span>';
+  const est = t.estado === 'HECHA' ? `<span class="r-est ok">✓ Hecha${t.hechaEn ? ' ' + esc(horaDe(t.hechaEn)) : ''}</span>`
+    : t.estado === 'PASADA' ? '<span class="r-est pasada">➡️ Pasada</span>'
+      : sinHacer ? '<span class="r-est mal">❌ No se hizo</span>' : '<span class="r-est pend">Pendiente</span>';
   const marcas = [];
   if (t.estado === 'PASADA') {
     // "Tarea del 16/12 pasada al 18/12" y, si la volvieron a pasar, dónde quedó al final.
@@ -2352,9 +2419,8 @@ function lineaResumen(t) {
   } else if (t.planillaUsada) marcas.push('<span class="marca rojo">❌ Faltó la planilla (el PDF no llegó)</span>');
   const fotosT = fotosDeTarea(t);
   if (fotosT.length) marcas.push(marcaFotosTarea(t, fotosT));
-  return `<div class="r-tarea ${t.estado === 'PASADA' ? 'r-es-pasada' : sinHacer ? 'r-es-sinhacer' : ''}"><div class="r-fila1"><span class="hora">${esc(t.horario || 'Sin horario')}</span>${est}</div>
+  return `<div class="r-tarea ${t.estado === 'HECHA' ? 'hecha' : ''} ${t.estado === 'PASADA' ? 'r-es-pasada' : sinHacer ? 'r-es-sinhacer' : ''}"><div class="r-fila1"><span class="hora">${esc(t.horario || 'Sin horario')}</span><span class="r-tipo t-${t.tipo}">${esc(TIPOS[t.tipo])}</span>${est}</div>
     <div class="r-titulo">${esc(titulo || '(sin cliente)')}</div>
-    ${t.tipo !== 'FUMIGACION' ? `<div class="detalle">${esc(TIPOS[t.tipo])}</div>` : ''}
     ${t.nota ? `<div class="nota-t">📝 ${conWhatsapp(t.nota.toUpperCase())}</div>` : ''}
     ${t.observaciones ? `<div class="nota-t">OBSERVACIONES DEL OPERARIO: ${conWhatsapp(t.observaciones.toUpperCase())}</div>` : ''}
     ${marcas.length ? `<div class="marcas">${marcas.join('')}</div>` : ''}${listaFotosTarea(fotosT)}</div>`;
@@ -2381,7 +2447,8 @@ function dibujarResumen(c, r) {
     html += '<p class="vacio">No hubo tareas este día.</p>';
   } else {
     html += `<div class="res-totales">
-      <div><strong>${hechas.length}</strong> de ${tareas.length} hechas</div>
+      <div class="res-total"><strong>${hechas.length} de ${tareas.length} tareas hechas${fecha === hoy() ? ' hoy' : ''}</strong>
+        <div class="barra-av"><i style="width:${Math.round(100 * hechas.length / tareas.length)}%"></i></div></div>
       ${noHechas ? `<button type="button" class="r-mal res-ir" data-ir="r-es-sinhacer"><strong>${noHechas}</strong> sin hacer ›</button>` : ''}
       ${pasadas ? `<button type="button" class="res-ir r-pasada" data-ir="r-es-pasada"><strong>${pasadas}</strong> ${pasadas === 1 ? 'pasada' : 'pasadas'} ›</button>` : ''}
       ${cobrado ? `<div class="r-ok">Cobrado <strong>${esc(plata(cobrado))}</strong></div>` : ''}
@@ -2392,7 +2459,8 @@ function dibujarResumen(c, r) {
     const orden = [...estado.operarios.map((o) => o.id), DUENO, ...Object.keys(grupos)].filter((id, i, a) => grupos[id] && a.indexOf(id) === i);
     orden.forEach((id) => {
       const ts = grupos[id], h = ts.filter((t) => t.estado === 'HECHA').length;
-      html += `<section class="res-op"><h3>${esc(id === DUENO ? 'Mis trabajos' : nombreOperario(id))} <small>${h} de ${ts.length} hechas</small></h3>
+      html += `<section class="res-op"><h3><span>${esc(id === DUENO ? 'Mis trabajos' : nombreOperario(id))}</span><small>${h} de ${ts.length} hechas</small></h3>
+        <div class="barra-av"><i style="width:${Math.round(100 * h / ts.length)}%"></i></div>
         ${ts.map(lineaResumen).join('')}</section>`;
     });
   }

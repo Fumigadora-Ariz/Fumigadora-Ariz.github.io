@@ -91,4 +91,19 @@ export const NOVEDADES = [
       ],
     },
   },
+  {
+    id: '2026-12-19-5',
+    cambios: [
+      '🎨 Tarjetas más limpias: el botón principal grande a lo ancho; los demás más chicos, con contorno; borrar es solo el tachito rojo. "Consorcio" o "Servicio" va al lado del tipo de tarea y la dirección ya no sale repetida.',
+      '📅 Agenda: se ve solo la semana. Para el mes completo tocá "Ver el mes entero ▾". Cada operario muestra cuántas tareas tiene.',
+      '📊 Resumen: cada operario con su encabezado, cuántas hizo y una barra de avance; cada tarea dice qué tipo es.',
+      '⚡ Guardar una observación y "Marcar cobrado" ahora son al instante. La app abre un poco más rápido.',
+    ],
+    operarios: {
+      version: '1.0.26',
+      cambios: [
+        '🎨 Tarjetas más limpias: el botón principal grande arriba y los demás más chicos, de a dos por fila. "Consorcio" o "Servicio" va al lado del tipo de tarea.',
+      ],
+    },
+  },
 ];
