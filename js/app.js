@@ -530,7 +530,10 @@ function dibujarGrilla(inicio, mes) {
 // ---------- Orden del recorrido (el mismo que ven los operarios en el celular) ----------
 // Las tareas con horario quedan fijas y siempre en orden de hora. Las SIN horario se pueden
 // subir o bajar (lo hace el operario o Darío) y el orden se guarda en el servidor ("orden").
-const porHorario = (a, b) => (a.horario || '99:99').localeCompare(b.horario || '99:99');
+// Rango horario ("de 9:00 a 13:00"): se puede mover como las sin horario; sin orden guardado va por la hora "desde".
+const porHorario = (a, b) => (a.horario || a.rangoDesde || '99:99').localeCompare(b.horario || b.rangoDesde || '99:99');
+/** Lo que se muestra como hora de la tarea: "10:30", "9:00 a 13:00" o "Sin horario". */
+const textoHora = (t) => t.horario || (t.rangoDesde && t.rangoHasta ? `${t.rangoDesde} a ${t.rangoHasta}` : 'Sin horario');
 function ordenDelDia(pend) {
   const guardado = pend.filter((t) => t.orden !== null && t.orden !== undefined && t.orden !== '')
     .sort((a, b) => a.orden - b.orden);
@@ -707,7 +710,7 @@ function pintarResultados() {
   const MAX = 100;
   res.innerHTML = `<p class="ayuda">${encontradas.length === 1 ? '1 tarea' : encontradas.length + ' tareas'} ${esc(rango)}${encontradas.length > MAX ? ` (se ven las ${MAX} más nuevas: escribí algo más para achicar)` : ''}</p>
     <div class="b-lista">${encontradas.slice(0, MAX).map((t) => `<button type="button" class="b-item ${t.estado}" data-id="${esc(t.id)}">
-      <span class="b-fecha">${esc(fechaCorta(t.fecha))}${t.horario ? '<br>' + esc(t.horario) : ''}</span>
+      <span class="b-fecha">${esc(fechaCorta(t.fecha))}${t.horario || t.rangoDesde ? '<br>' + esc(textoHora(t)) : ''}</span>
       <span class="b-cuerpo"><strong>${esc(t.tipo === 'MANUAL' ? (t.titulo || t.nombre) : (t.nombre || t.direccion) || '(sin cliente)')}</strong>
         ${t.direccion && t.direccion !== t.nombre ? `<br><small>${esc(t.direccion)}</small>` : ''}
         <br><small>${esc(TIPOS[t.tipo] || t.tipo)} · ${esc(nombreOperario(t.operarioId))}</small></span>
@@ -744,10 +747,12 @@ async function abrirDeBusqueda(t) {
 function esAtrasada(t) {
   if (t.estado !== 'PENDIENTE' || t.comenzadaEn) return false; // el operario ya la comenzó
   if (t.fecha < hoy()) return true;
-  if (t.fecha > hoy() || !t.horario) return false;
+  // Con rango horario: atrasada recién cuando pasó la hora "hasta".
+  const limite = t.horario || t.rangoHasta;
+  if (t.fecha > hoy() || !limite) return false;
   const ahora = new Date();
   const hm = String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0');
-  return t.horario < hm;
+  return limite < hm;
 }
 
 // Teléfonos en las notas: botón verde que abre el chat de WhatsApp (para escribir o chequear el número).
@@ -893,7 +898,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) 
       <button type="button" class="btn chico" data-mov="1" data-id="${t.id}" ${mov.bajar ? '' : 'disabled'} aria-label="Bajar">⬇ Bajar</button></div>` : '';
   return `<article class="tarea ${t.estado} ${atrasada ? 'atrasada' : ''} ${t._guardando ? 'guardando' : ''}" data-tarjeta="${esc(t.id)}">
     <div class="fila1"><span class="tipo t-${t.tipo}">${esc(TIPOS[t.tipo])}${cli}</span>
-      <span class="hora ${t.horario ? '' : 'sin'}">${esc(t.horario || 'Sin horario')}</span>
+      <span class="hora ${t.horario ? '' : t.rangoDesde ? 'rango' : 'sin'}">${esc(textoHora(t))}</span>
       ${estadoTxt === 'Pendiente' ? '' : `<span class="estado ${atrasada ? 'atrasada' : enCurso ? 'encurso' : t.estado}">${esc(estadoTxt)}</span>`}</div>
     ${corrida}${botonesMover}
     <div class="titulo">${esc(titulo || '(sin cliente)')}</div>
@@ -1654,6 +1659,9 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     { id: v.clienteId, tipo: v.clienteTipo, nombre: v.nombre, direccion: v.direccion, importe: v.monto, recibo: v.comprobante === 'RECIBO' }) : null;
   let manual = !v.clienteId && !!(v.nombre || v.direccion);
 
+  // Horario: puntual, "Sin horario" o rango ("se puede hacer de tal hora a tal hora").
+  const modoHora0 = v.rangoDesde ? 'RANGO' : v.horario ? 'HORA'
+    : (base ? (v.sinHorario || !HORA_OBLIGATORIA.includes(v.tipo)) : false) ? 'SIN' : '';
   const opciones = [...estado.operarios.filter((o) => o.habilitado || o.id === v.operarioId), { id: DUENO, nombre: 'Yo (Mis trabajos)' }];
   const [proxFecha, proxHora] = (() => {
     const m = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}:\d{2})$/.exec(v.avisoProximo || '');
@@ -1684,9 +1692,15 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
       <div id="cliente-box"></div></div>
     ${v.detalleAviso ? `<div class="campo" data-solo="AVISO"><label for="f-detalle-aviso">Detalles del aviso (cargado antes)</label>
       <textarea id="f-detalle-aviso" class="mayus" maxlength="500">${esc(v.detalleAviso)}</textarea></div>` : ''}
-    <div class="campo" data-no="AVISO"><span class="etiqueta">Horario</span>
-      <div class="fila-2">${campoHora('f-hora', v.horario)}
-      <label class="check"><input type="checkbox" id="f-sinhora" ${!v.horario && (base ? (v.sinHorario || !HORA_OBLIGATORIA.includes(v.tipo)) : false) ? 'checked' : ''}> Sin horario</label></div>
+    <div class="campo"><span class="etiqueta">Horario</span>
+      <div class="segmentos modo-hora">
+        <label><input type="radio" name="modoHora" value="HORA" ${modoHora0 === 'HORA' ? 'checked' : ''}>Horario</label>
+        <label><input type="radio" name="modoHora" value="SIN" ${modoHora0 === 'SIN' ? 'checked' : ''}>Sin horario</label>
+        <label><input type="radio" name="modoHora" value="RANGO" ${modoHora0 === 'RANGO' ? 'checked' : ''}>Rango horario</label></div>
+      <div id="hora-puntual" class="hora-caja ${modoHora0 === 'HORA' ? '' : 'oculto'}">${campoHora('f-hora', v.horario)}</div>
+      <div id="hora-rango" class="hora-caja ${modoHora0 === 'RANGO' ? '' : 'oculto'}">
+        <div class="rango-fila"><span>Desde</span>${campoHora('f-desde', v.rangoDesde || '')}</div>
+        <div class="rango-fila"><span>Hasta</span>${campoHora('f-hasta', v.rangoHasta || '')}</div></div>
       <div class="ayuda" id="hora-falta" style="color:var(--rojo);font-weight:600"></div></div>
     <div class="campo" data-solo="FUMIGACION"><span class="etiqueta">¿Va con planilla de control?</span><div class="segmentos">
       <label><input type="radio" name="planilla" value="NO" ${base && !v.conPlanilla ? 'checked' : ''}>No</label>
@@ -1729,6 +1743,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
   conectarHoras(form);
   ajustarTextos(form);
   const tipoSel = () => form.querySelector('input[name=tipo]:checked').value;
+  const modoHora = () => { const r = form.querySelector('input[name=modoHora]:checked'); return r ? r.value : ''; };
   const cobraRespondido = () => !!form.querySelector('input[name=cobra]:checked');
   const cobra = () => cobraRespondido() && form.querySelector('input[name=cobra]:checked').value === 'SI';
   const tipoCliente = () => (cliente ? cliente.tipo : (manual && $('#f-cat') ? $('#f-cat').value : 'MANUAL'));
@@ -1836,12 +1851,18 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     $$('[data-no]', form).forEach((el) => el.classList.toggle('oculto', avisoSimple && el.dataset.no.split(' ').includes(tipo)));
     if (avisoSimple) {
       form.querySelector('input[name=cobra][value=NO]').checked = true;
-      if ($('#f-hora').value) ponerHora('f-hora', '');
-      $('#f-sinhora').checked = true;
+      // Llevar aviso: normalmente sin horario (desde 21/12/2026 se le puede poner horario o rango).
+      if (!modoHora()) form.querySelector('input[name=modoHora][value=SIN]').checked = true;
     }
-    // Fumigación: horario puntual o "Sin horario", sí o sí. Hasta elegir, no se puede guardar.
-    const faltaHora = HORA_OBLIGATORIA.includes(tipo) && !$('#f-hora').value && !$('#f-sinhora').checked;
-    $('#hora-falta').textContent = faltaHora ? 'Falta elegir: un horario o "Sin horario".' : '';
+    const modo = modoHora();
+    $('#hora-puntual').classList.toggle('oculto', modo !== 'HORA');
+    $('#hora-rango').classList.toggle('oculto', modo !== 'RANGO');
+    // Fumigación: horario puntual, "Sin horario" o rango, sí o sí. Hasta elegir, no se puede guardar.
+    const faltaHora = HORA_OBLIGATORIA.includes(tipo) && !modo;
+    $('#hora-falta').textContent = faltaHora ? 'Falta elegir: un horario, "Sin horario" o un rango horario.'
+      : modo === 'HORA' && !$('#f-hora').value ? 'Falta elegir la hora.'
+      : modo === 'RANGO' && (!$('#f-desde').value || !$('#f-hasta').value) ? 'Falta elegir de qué hora a qué hora.'
+      : modo === 'RANGO' && $('#f-desde').value >= $('#f-hasta').value ? 'La hora "hasta" tiene que ser después de "desde".' : '';
     // Consorcio o servicio: "¿Se cobra?" hay que contestarlo sí o sí.
     // Lo mismo en la tarea manual ("Otra tarea").
     const faltaCobra = (tieneCliente() || tipo === 'MANUAL') && !cobraRespondido();
@@ -1893,11 +1914,11 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
   }
   form.addEventListener('change', (e) => { if (e.target.name === 'tipo') mostrarObsPrevia(); });
 
-  // Horario y "Sin horario" se excluyen: elegir uno borra el otro.
-  $('#f-hora').addEventListener('input', () => { if ($('#f-hora').value) $('#f-sinhora').checked = false; actualizar(); });
+  // Horario, "Sin horario" y rango se excluyen: se elige uno de los tres.
+  ['f-hora', 'f-desde', 'f-hasta'].forEach((id) => $('#' + id).addEventListener('input', actualizar));
   $('#f-monto').addEventListener('input', actualizar);
   form.addEventListener('change', (e) => {
-    if (e.target.id === 'f-sinhora' && e.target.checked) ponerHora('f-hora', '');
+    if (e.target.name === 'modoHora') actualizar();
     if (e.target.name === 'cobra' && cobra()) {
       // Al decir "Sí", precarga monto y comprobante si hay cliente de la hoja.
       if (cliente && cliente.importe != null && !$('#f-monto').value) $('#f-monto').value = cliente.importe;
@@ -1959,7 +1980,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     if (!tanda.length) { box.innerHTML = ''; return; }
     box.innerHTML = `<div class="panel tanda">
       <div class="tanda-tit">Ya cargadas en esta tanda (${tanda.length}) · ${esc(nombreOperario(tanda[0].operarioId))} · ${esc(fechaLinda(tanda[0].fecha))}</div>
-      ${tanda.map((d, i) => `<div class="tanda-item"><div><strong>${esc(TIPOS[d.tipo])}</strong>${d.horario ? ' · ' + esc(d.horario) : ''}
+      ${tanda.map((d, i) => `<div class="tanda-item"><div><strong>${esc(TIPOS[d.tipo])}</strong>${d.horario || d.rangoDesde ? ' · ' + esc(textoHora(d)) : ''}
         <br><small>${esc(d.titulo || d.nombre || d.direccion)}${d.seCobra ? ' · cobrar ' + esc(plata(d.monto)) : ''}</small></div>
         <button type="button" class="btn chico" data-corregir="${i}">✎ Corregir</button>
         <button type="button" class="btn chico peligro" data-sacar="${i}" aria-label="Sacar de la tanda">✕</button></div>`).join('')}
@@ -1981,8 +2002,10 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     const tipo = tipoSel();
     const d = {
       fecha: $('#f-fecha').value, operarioId: $('#f-op').value, tipo,
-      horario: $('#f-sinhora').checked ? '' : $('#f-hora').value,
-      sinHorario: $('#f-sinhora').checked || (!HORA_OBLIGATORIA.includes(tipo) && !$('#f-hora').value),
+      horario: modoHora() === 'HORA' ? $('#f-hora').value : '',
+      sinHorario: modoHora() === 'SIN' || (!modoHora() && !HORA_OBLIGATORIA.includes(tipo)),
+      rangoDesde: modoHora() === 'RANGO' ? $('#f-desde').value : '',
+      rangoHasta: modoHora() === 'RANGO' ? $('#f-hasta').value : '',
       nota: $('#f-nota').value.trim().toUpperCase(),
       // Borró el teléfono de la nota guardada de este cliente: se olvida.
       olvidarNota: !!form.dataset.notaGuardada && !tieneTelefono($('#f-nota').value),
@@ -2014,7 +2037,10 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     // Controles antes de mandar (el backend también controla).
     if (!d.operarioId) return aviso('Elegí para quién es la tarea', 'error');
     if (!d.fecha || d.fecha < hoy()) return aviso('Elegí un día de hoy en adelante', 'error');
-    if (HORA_OBLIGATORIA.includes(tipo) && !d.horario && !d.sinHorario) return aviso('Falta elegir: un horario o "Sin horario"', 'error');
+    if (HORA_OBLIGATORIA.includes(tipo) && !modoHora()) return aviso('Falta elegir: un horario, "Sin horario" o un rango horario', 'error');
+    if (modoHora() === 'HORA' && !d.horario) return aviso('Falta elegir la hora', 'error');
+    if (modoHora() === 'RANGO' && (!d.rangoDesde || !d.rangoHasta)) return aviso('Falta elegir de qué hora a qué hora', 'error');
+    if (modoHora() === 'RANGO' && d.rangoDesde >= d.rangoHasta) return aviso('La hora "hasta" tiene que ser después de "desde"', 'error');
     if ((['CONSORCIO', 'SERVICIO'].includes(d.clienteTipo) || tipo === 'MANUAL') && !cobraRespondido()) return aviso('Falta responder si se cobra', 'error');
     if (d.seCobra && !(d.monto > 0)) return aviso('Falta completar el valor a cobrar', 'error');
     if (tipo === 'MANUAL' && !d.titulo) return aviso('Escribí qué hay que hacer', 'error');
@@ -2419,7 +2445,7 @@ function lineaResumen(t) {
   } else if (t.planillaUsada) marcas.push('<span class="marca rojo">❌ Faltó la planilla (el PDF no llegó)</span>');
   const fotosT = fotosDeTarea(t);
   if (fotosT.length) marcas.push(marcaFotosTarea(t, fotosT));
-  return `<div class="r-tarea ${t.estado === 'HECHA' ? 'hecha' : ''} ${t.estado === 'PASADA' ? 'r-es-pasada' : sinHacer ? 'r-es-sinhacer' : ''}"><div class="r-fila1"><span class="hora">${esc(t.horario || 'Sin horario')}</span><span class="r-tipo t-${t.tipo}">${esc(TIPOS[t.tipo])}</span>${est}</div>
+  return `<div class="r-tarea ${t.estado === 'HECHA' ? 'hecha' : ''} ${t.estado === 'PASADA' ? 'r-es-pasada' : sinHacer ? 'r-es-sinhacer' : ''}"><div class="r-fila1"><span class="hora">${esc(textoHora(t))}</span><span class="r-tipo t-${t.tipo}">${esc(TIPOS[t.tipo])}</span>${est}</div>
     <div class="r-titulo">${esc(titulo || '(sin cliente)')}</div>
     ${t.nota ? `<div class="nota-t">📝 ${conWhatsapp(t.nota.toUpperCase())}</div>` : ''}
     ${t.observaciones ? `<div class="nota-t">OBSERVACIONES DEL OPERARIO: ${conWhatsapp(t.observaciones.toUpperCase())}</div>` : ''}
@@ -2429,7 +2455,7 @@ function lineaResumen(t) {
 function dibujarResumen(c, r) {
   c.dataset.vista = 'resumen';
   const fecha = r.fecha, min = sumarDias(hoy(), -DIAS_RESUMEN), max = hoy();
-  const tareas = r.tareas.slice().sort((a, b) => ((a.horario || '99:99') < (b.horario || '99:99') ? -1 : 1));
+  const tareas = r.tareas.slice().sort((a, b) => ((a.horario || a.rangoDesde || '99:99') < (b.horario || b.rangoDesde || '99:99') ? -1 : 1));
   const hechas = tareas.filter((t) => t.estado === 'HECHA');
   const cobrado = hechas.filter((t) => t.seCobra && t.abono === 'SI').reduce((s, t) => s + (Number(t.monto) || 0), 0);
   const noCobrado = hechas.filter((t) => t.seCobra && t.abono === 'NO').reduce((s, t) => s + (Number(t.monto) || 0), 0);

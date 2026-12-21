@@ -106,4 +106,19 @@ export const NOVEDADES = [
       ],
     },
   },
+  {
+    id: '2026-12-21',
+    cambios: [
+      '🕘 Al cargar o editar una tarea, en Horario hay 3 opciones: "Horario", "Sin horario" y "Rango horario" (de qué hora a qué hora se puede hacer). También en "Llevar aviso" (si no elegís nada, va sin horario).',
+      '📅 Las tareas con rango se ven como "09:00 a 13:00", se pueden subir o bajar y en la Agenda salen atrasadas recién después de la hora "hasta".',
+    ],
+    operarios: {
+      version: '1.0.27',
+      cambios: [
+        '🔔 Rango horario: si no la empezaron, aviso 15 min después de la hora "desde" y otro 15 min antes de la hora "hasta".',
+        '⏱ "¿Terminaste la tarea?" 2 horas después de "Comencé" si no la finalizaron, con "Todavía estoy" (vuelve en 2 h) y "Ya finalicé". Estos avisos suenan a cualquier hora.',
+        '🌙 "Tenés tareas nuevas" / "Te cambiaron tareas" suenan solo de 8 a 19 h (lo de la noche llega a las 8).',
+      ],
+    },
+  },
 ];
