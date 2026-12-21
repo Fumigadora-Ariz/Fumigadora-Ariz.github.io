@@ -560,19 +560,34 @@ async function moverTarea(id, paso, desde = 'agenda') {
   if (i < 0 || j < 0 || j >= pend.length) return;
   [pend[i], pend[j]] = [pend[j], pend[i]];
   const ids = pend.map((x) => x.id);
-  const antes = new Map(pend.map((x) => [x.id, x.orden]));
+  // Varios toques seguidos: se manda solo el último orden (y de a un pedido), así el servidor no se satura.
+  const clave = t.fecha + '|' + t.operarioId;
+  const p = ORDEN_PEND[clave] || (ORDEN_PEND[clave] = { antes: new Map(pend.map((x) => [x.id, x.orden])) });
   pend.forEach((x, n) => { x.orden = n; }); // se ve al instante
   redibujar();
   const el = document.querySelector(`[data-tarjeta="${CSS.escape(id)}"]`);
   if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('movida'); setTimeout(() => el.classList.remove('movida'), 900); }
-  try {
-    const r = await llamar('tareas.ordenar', { ids });
-    (r.tareas || []).forEach((n) => tareaEnviada(n.id, n));
-  } catch (e) {
-    pend.forEach((x) => { x.orden = antes.get(x.id); });
-    redibujar();
-    aviso('No se pudo cambiar el orden: ' + e.message, 'error');
-  }
+  p.ids = ids; p.pend = pend; p.redibujar = redibujar;
+  clearTimeout(p.timer);
+  p.timer = setTimeout(() => mandarOrden(clave), 1200);
+}
+const ORDEN_PEND = {};
+let ordenEnviando = Promise.resolve();
+function mandarOrden(clave) {
+  const p = ORDEN_PEND[clave];
+  if (!p) return;
+  delete ORDEN_PEND[clave];
+  ordenEnviando = ordenEnviando.then(async () => {
+    try {
+      const r = await llamar('tareas.ordenar', { ids: p.ids });
+      (r.tareas || []).forEach((n) => tareaEnviada(n.id, n));
+    } catch (e) {
+      if (ORDEN_PEND[clave]) return; // ya lo movió de nuevo: vale el orden nuevo
+      p.pend.forEach((x) => { x.orden = p.antes.get(x.id); });
+      p.redibujar();
+      aviso('No se pudo cambiar el orden: ' + e.message, 'error');
+    }
+  });
 }
 
 function dibujarDia() {
