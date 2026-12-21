@@ -839,7 +839,9 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) 
   const nObsPl = prevPl && Array.isArray(prevPl.obs) ? prevPl.obs.length : 0;
   const datosPrevios = (prevTq ? `<div class="dato-previo">🕘 <strong>Última observación (${esc(fechaCorta(prevTq.fecha))}):</strong> ${esc(prevTq.texto)}</div>` : '')
     + (nObsPl ? `<button type="button" class="dato-previo boton" data-acc="obsprev" data-id="${t.id}">🕘 ${nObsPl === 1 ? '1 observación' : nObsPl + ' observaciones'} de la última fumigación (${esc(fechaCorta(prevPl.fecha))}) ›</button>` : '');
-  const estadoTxt = t._guardando ? 'Guardando…' : enCurso ? '▶ En curso desde ' + horaDe(t.comenzadaEn) : atrasada ? 'Atrasada' : ESTADOS[t.estado];
+  // Pasado su día sin marcar: "No realizada" (el operario ya no la puede tocar; vos sí). Pedido 21/12/2026.
+  const noRealizada = t.estado === 'PENDIENTE' && t.fecha < hoy();
+  const estadoTxt = t._guardando ? 'Guardando…' : noRealizada ? '✕ No realizada' : enCurso ? '▶ En curso desde ' + horaDe(t.comenzadaEn) : atrasada ? 'Atrasada' : ESTADOS[t.estado];
   if (t.estado === 'HECHA' && t.comenzadaEn) marcas.push(`<span class="marca">Comenzó ${esc(horaDe(t.comenzadaEn))}</span>`);
   // Botones (diseño 19/12): el principal grande a lo ancho; los demás chicos, con contorno, de a dos o tres por fila;
   // borrar es solo el tachito rojo a la derecha.
@@ -902,7 +904,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) 
   return `<article class="tarea ${t.estado} ${atrasada ? 'atrasada' : ''} ${t._guardando ? 'guardando' : ''}" data-tarjeta="${esc(t.id)}">
     <div class="fila1"><span class="tipo t-${t.tipo}">${esc(TIPOS[t.tipo])}${cli}</span>
       <span class="hora ${t.horario ? '' : t.rangoDesde ? 'rango' : 'sin'}">${esc(textoHora(t))}</span>
-      ${estadoTxt === 'Pendiente' ? '' : `<span class="estado ${atrasada ? 'atrasada' : enCurso ? 'encurso' : t.estado}">${esc(estadoTxt)}</span>`}</div>
+      ${estadoTxt === 'Pendiente' ? '' : `<span class="estado ${atrasada || noRealizada ? 'atrasada' : enCurso ? 'encurso' : t.estado}">${esc(estadoTxt)}</span>`}</div>
     ${corrida}${botonesMover}
     <div class="titulo">${esc(titulo || '(sin cliente)')}</div>
     ${sub.map((x) => `<div class="detalle">${esc(x)}</div>`).join('')}

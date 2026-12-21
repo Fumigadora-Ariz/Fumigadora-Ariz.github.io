@@ -131,4 +131,18 @@ export const NOVEDADES = [
       ],
     },
   },
+  {
+    id: '2026-12-21c',
+    cambios: [
+      '✕ Las tareas que el operario no marcó en su día se ven como "No realizada". Vos las podés seguir cambiando como siempre.',
+    ],
+    operarios: {
+      version: '1.0.29',
+      cambios: [
+        '🚫 Ya no pueden pasar tareas a mañana ni a otro día: eso lo hacés solo vos desde la General.',
+        '✕ Durante el día pueden marcar la tarea aunque se haya pasado el horario. Terminado el día, la que no marcaron queda "No realizada" y no la pueden tocar.',
+        '📋 La planilla se lee mejor sobre el fondo azul.',
+      ],
+    },
+  },
 ];
