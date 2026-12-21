@@ -49,7 +49,16 @@ function salir(terminada) {
   fin(terminada);
 }
 
-const guardar = () => guardarBorradorPlanilla(abierta.t.id, abierta.p);
+// Guarda el borrador. Anota cuándo quedó completa (todos los deptos marcados): a los 15 min
+// sin finalizar la tarea le llega "Ya terminaste de completar la planilla..." (lo arma app.js).
+function guardar() {
+  const { t, p } = abierta;
+  const completa = p.paso === 'lista' && p.filas.length > 0 && !cuenta(p).falta;
+  if (completa && !p.completaEn) p.completaEn = Date.now();
+  if (!completa) delete p.completaEn;
+  guardarBorradorPlanilla(t.id, p);
+  window.dispatchEvent(new CustomEvent('planilla-cambio', { detail: t }));
+}
 const lugar = () => abierta.t.direccion || abierta.t.nombre || '';
 
 /** Arma la lista de deptos según la forma del edificio, conservando lo ya marcado. */
@@ -357,6 +366,12 @@ async function terminar() {
   const envioEnCurso = mandarPlanilla(t, envio); // celular: a la cola (sin esperar); General: al servidor (avisa sola)
   salir(true);
   if (!(envioEnCurso instanceof Promise)) aviso('Planilla guardada ✓', 'ok');
+}
+
+/** Cuándo quedó completa la planilla (todos los deptos marcados), en ms; 0 si no está completa. */
+export function planillaCompletaEn(t) {
+  const p = borradorPlanilla(t.id);
+  return p && p.completaEn && p.paso === 'lista' && p.filas.length && !cuenta(p).falta ? p.completaEn : 0;
 }
 
 /** Para la tarjeta: estado de la planilla de esa tarea. */

@@ -121,4 +121,14 @@ export const NOVEDADES = [
       ],
     },
   },
+  {
+    id: '2026-12-21b',
+    cambios: [],
+    operarios: {
+      version: '1.0.28',
+      cambios: [
+        '📋 Planilla completa (todos los deptos marcados) y sin finalizar la tarea: a los 15 min les llega "Te falta finalizar la tarea". "Todavía estoy" vuelve a avisar a los 15 min. Si la planilla no está completa, sigue el aviso de las 2 horas.',
+      ],
+    },
+  },
 ];
