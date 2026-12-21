@@ -555,3 +555,6 @@ h3.grupo .cuenta { font-size: .72rem; background: #ffd400; color: #12335c; borde
 .modo-hora { flex-wrap: nowrap; }
 .modo-hora label { flex: 1 1 auto; white-space: nowrap; justify-content: center; padding-left: .35rem; padding-right: .35rem; }
 .tarea .hora { white-space: nowrap; }
+
+/* Mis trabajos: subir o bajar tareas (21/12/2026). */
+.ayuda-orden { font-size: .9rem; color: var(--suave); margin: 0 0 .5rem; }

@@ -549,17 +549,20 @@ function ordenDelDia(pend) {
   return orden;
 }
 
-async function moverTarea(id, paso) {
-  const t = estado.tareasMes.find((x) => x.id === id);
+// desde: 'agenda' (Agenda) o 'mis' (Mis trabajos). Mismas reglas que en el celular de los operarios.
+async function moverTarea(id, paso, desde = 'agenda') {
+  const fuente = desde === 'mis' ? estado.misTareas : estado.tareasMes;
+  const redibujar = desde === 'mis' ? () => estado.redibujarMis && estado.redibujarMis() : dibujarDia;
+  const t = fuente.find((x) => x.id === id);
   if (!t || t.horario) return;
-  const pend = ordenDelDia(estado.tareasMes.filter((x) => x.fecha === t.fecha && x.operarioId === t.operarioId && x.estado === 'PENDIENTE'));
+  const pend = ordenDelDia(fuente.filter((x) => x.fecha === t.fecha && x.operarioId === t.operarioId && x.estado === 'PENDIENTE'));
   const i = pend.indexOf(t), j = i + paso;
   if (i < 0 || j < 0 || j >= pend.length) return;
   [pend[i], pend[j]] = [pend[j], pend[i]];
   const ids = pend.map((x) => x.id);
   const antes = new Map(pend.map((x) => [x.id, x.orden]));
   pend.forEach((x, n) => { x.orden = n; }); // se ve al instante
-  dibujarDia();
+  redibujar();
   const el = document.querySelector(`[data-tarjeta="${CSS.escape(id)}"]`);
   if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('movida'); setTimeout(() => el.classList.remove('movida'), 900); }
   try {
@@ -567,7 +570,7 @@ async function moverTarea(id, paso) {
     (r.tareas || []).forEach((n) => tareaEnviada(n.id, n));
   } catch (e) {
     pend.forEach((x) => { x.orden = antes.get(x.id); });
-    dibujarDia();
+    redibujar();
     aviso('No se pudo cambiar el orden: ' + e.message, 'error');
   }
 }
@@ -1494,9 +1497,15 @@ function dibujarMisTrabajos(c, tareas) {
   }).join('') + '</div>';
   // Las del día elegido: pendientes y, abajo, las hechas de ese día (en verde).
   const delDia = estado.misTareas.filter((t) => t.fecha === dia && (t.estado === 'PENDIENTE' || t.estado === 'HECHA'));
-  const ordenadas = [...delDia.filter((t) => t.estado === 'PENDIENTE'), ...delDia.filter((t) => t.estado === 'HECHA')];
+  // Pendientes en el orden del recorrido: las sin horario o con rango se suben o bajan (igual que los operarios).
+  const pendDia = ordenDelDia(delDia.filter((t) => t.estado === 'PENDIENTE'));
+  const hechasDia = delDia.filter((t) => t.estado === 'HECHA').sort(porHorario);
+  const mueve = pendDia.length > 1 && pendDia.some((t) => !t.horario);
   html += `<h3 class="grupo">${esc(fechaLinda(dia))}</h3>`;
-  html += ordenadas.length ? ordenadas.map((t) => tarjetaTarea(t)).join('')
+  if (mueve) html += `<p class="ayuda-orden">ⓘ Las tareas sin horario${pendDia.some((t) => t.rangoDesde) ? ' o con rango horario' : ''} las podés subir o bajar.</p>`;
+  html += pendDia.length || hechasDia.length
+    ? pendDia.map((t, i) => tarjetaTarea(t, { mov: mueve && !t.horario ? { subir: i > 0, bajar: i < pendDia.length - 1 } : null })).join('')
+      + hechasDia.map((t) => tarjetaTarea(t)).join('')
     : '<p class="vacio">No tenés tareas este día. Tocá "+ Tarea" para agregar una.</p>';
   // Abajo: solo las que quedaron pendientes de días anteriores.
   if (atrasadas.length) {
@@ -1508,6 +1517,8 @@ function dibujarMisTrabajos(c, tareas) {
     });
   }
   c.innerHTML = html;
+  estado.redibujarMis = () => dibujarMisTrabajos(c, tareas);
+  $$('button[data-mov]', c).forEach((b) => b.onclick = () => moverTarea(b.dataset.id, Number(b.dataset.mov), 'mis'));
   $$('#mis-dias .dia-btn', c).forEach((b) => b.onclick = () => {
     estado.misDia = b.dataset.dia;
     dibujarMisTrabajos(c, tareas);
