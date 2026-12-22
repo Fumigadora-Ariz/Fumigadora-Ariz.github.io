@@ -2,12 +2,12 @@
 // Estrategia "abrir con lo guardado y actualizar por detrás": la app abre al instante con la
 // copia del equipo (no espera a internet) y en paralelo baja lo nuevo; la próxima vez que se
 // abre ya usa la versión nueva. Sin conexión, igual abre.
-const VERSION = 'fa-general-1.0.0-20261222-053633';
+const VERSION = 'fa-general-1.0.0-20261222-055446';
 const ARCHIVOS = [
   './', 'index.html', 'diseno.css', 'app.css', 'manifest.webmanifest',
   'letras/barlow-400.woff2', 'letras/barlow-500.woff2', 'letras/barlow-600.woff2', 'letras/barlow-sc-500.woff2', 'letras/barlow-sc-600.woff2',
   'js/app.js', 'js/api.js', 'js/bloqueo.js', 'js/config.js', 'js/ui.js', 'js/iconos.js', 'js/planilla.js', 'js/planilla-entorno.js', 'js/novedades.js',
-  'iconos/logo-suelto.webp', 'iconos/icono-192.png', 'iconos/icono-512.png', 'iconos/favicon-48.png', 'iconos/apple-touch-icon.png', 'iconos/badge-96.png'];
+  'iconos/logo-suelto.webp', 'iconos/icono-192.png', 'iconos/favicon-48.png', 'iconos/apple-touch-icon.png', 'iconos/badge-96.png'];
 
 // Ícono chico de la barra de arriba (silueta blanca, el mismo que iconos/badge-96.png). Va adentro de este
 // archivo para que no haga falta bajarlo cuando llega el aviso: si no se puede bajar a tiempo, Android pone una campanita.
