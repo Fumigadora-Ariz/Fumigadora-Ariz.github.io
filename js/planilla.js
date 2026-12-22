@@ -1,6 +1,8 @@
 // Planilla de control: el operario marca depto por depto (Fumigó / No quiere / No hay nadie).
 // Se guarda en el celular mientras la completa (borrador) y al terminar se manda; el servidor arma el PDF.
-// Si el edificio ya tuvo planilla, ofrece "Usar la misma" (pisos, letras y nombres de la vez pasada).
+// Si el edificio ya tuvo planilla, ofrece "Usar la misma" (pisos, letras, cuántos locales y nombres de la vez pasada).
+// Locales: van al final de la lista. Con "Usar la misma" queda la cantidad; el nombre del local se pregunta
+// SIEMPRE (de un mes a otro cambian), con el de la vez pasada ya escrito para confirmarlo o cambiarlo.
 // ESTE ARCHIVO ES EL MISMO EN LAS DOS APPS: se edita en operarios/www/js/planilla.js y
 // tools/publicar-general.ps1 lo copia a general/js/planilla.js. Lo propio de cada app va en planilla-entorno.js.
 import {
@@ -63,8 +65,9 @@ function guardar() {
 const lugar = () => abierta.t.direccion || abierta.t.nombre || '';
 
 /** Arma la lista de deptos según la forma del edificio, conservando lo ya marcado. */
-function armarFilas(p, nombresPrevios = {}) {
+function armarFilas(p, previa = null) {
   const antes = Object.fromEntries(p.filas.map((f) => [f.u, f]));
+  const nombresPrevios = previa && previa.modo === p.modo ? previa.nombres || {} : {};
   const filas = [];
   const agregar = (u, piso, dto) => {
     filas.push(antes[u] || { u, piso, dto, accion: '', nombre: '', obs: '', previo: nombresPrevios[u] || '' });
@@ -74,6 +77,10 @@ function armarFilas(p, nombresPrevios = {}) {
     pisosDe(p).slice().reverse().forEach((piso) => { for (let l = 0; l < letrasDe(p, piso); l++) agregar(`${piso}-${LETRAS[l]}`, piso, LETRAS[l]); });
   } else {
     for (let n = p.unidades; n >= 1; n--) agregar(String(n), '', '');
+  }
+  for (let n = 1; p.hayLocales && n <= p.locales; n++) {
+    const u = 'L' + n, de = (k) => ((previa && previa[k]) || {})[u] || '';
+    filas.push(antes[u] || { u, piso: '', dto: '', esLocal: true, accion: '', local: '', nombre: '', obs: '', localPrevio: de('nombresLocales'), previo: de('nombres') });
   }
   p.filas = filas;
 }
@@ -90,10 +97,12 @@ function ordenarLetrasPiso(p) {
 }
 const nombrePiso = (piso) => (piso === 'PB' ? 'Planta baja' : 'Piso ' + piso);
 
-const etiqueta = (f) => (f.piso ? (f.piso === 'PB' ? `PB ${f.dto}` : `${f.piso}° ${f.dto}`) : `Unidad ${f.u}`);
+const etiqueta = (f) => (f.esLocal ? 'Local ' + f.u.slice(1) : f.piso ? (f.piso === 'PB' ? `PB ${f.dto}` : `${f.piso}° ${f.dto}`) : `Unidad ${f.u}`);
+const cuantosLocales = (n) => (n === 1 ? '1 local' : n + ' locales');
 const cantidad = (p) => (p.modo === 'PISO' ? pisosDe(p).reduce((s, piso) => s + letrasDe(p, piso), 0) : p.unidades);
 function forma(p) {
-  if (p.modo !== 'PISO') return `Por número de unidad · 1 a ${p.unidades}`;
+  const conLocales = p.hayLocales && p.locales ? ' · ' + cuantosLocales(p.locales) : '';
+  if (p.modo !== 'PISO') return `Por número de unidad · 1 a ${p.unidades}${conLocales}`;
   let txt = `Por piso y letra · ${p.pb ? 'PB' : '1°'} a ${p.pisos}° · A a ${LETRAS[p.letras - 1]}`;
   // Pisos con otra cantidad, agrupados: "pisos 5 a 7: A a C"
   const distintos = pisosDe(p).filter((x) => (p.letrasPiso || {})[x] && p.letrasPiso[x] !== p.letras);
@@ -107,7 +116,7 @@ function forma(p) {
     const nom = (x) => (x === 'PB' ? 'PB' : x + '°');
     txt += ` (${g.desde === g.hasta ? 'piso ' + nom(g.desde) : 'pisos ' + nom(g.desde) + ' a ' + nom(g.hasta)}: A a ${LETRAS[g.n - 1]})`;
   });
-  return txt;
+  return txt + conLocales;
 }
 
 function dibujar() {
@@ -161,7 +170,11 @@ function htmlArmar() {
     html += stepper('unidades', p.unidades, '¿Cuántas unidades hay?');
   }
   if (p.modo) {
-    html += `<p class="pl-total">Son <strong>${cantidad(p)}</strong> ${p.modo === 'PISO' ? 'departamentos' : 'unidades'}.</p>
+    html += `<div class="pl-caja" id="pl-locales"><span>¿El edificio tiene locales?</span>
+        <div class="pl-sino"><button type="button" class="btn ${p.hayLocales === true ? 'primario' : ''}" data-locales="1">Sí</button>
+        <button type="button" class="btn ${p.hayLocales === false ? 'primario' : ''}" data-locales="0">No</button></div></div>
+      ${p.hayLocales ? stepper('locales', p.locales, '¿Cuántos locales hay?') : ''}
+      <p class="pl-total">Son <strong>${cantidad(p)}</strong> ${p.modo === 'PISO' ? 'departamentos' : 'unidades'}${p.hayLocales ? ` y <strong>${p.locales}</strong> ${p.locales === 1 ? 'local' : 'locales'}` : ''}.</p>
       <button type="button" class="btn primario grande" data-empezar="1">Empezar la planilla</button>`;
   }
   return html + '</div>';
@@ -172,23 +185,43 @@ function avisarArmada(t) { window.dispatchEvent(new CustomEvent('planilla-armada
 
 function conectarArmar(el) {
   const { t, p } = abierta;
-  el.onclick = (e) => {
+  el.onclick = async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.salir) return salir(false);
+    if (b.dataset.empezar && p.hayLocales === undefined) {
+      aviso('Contestá si el edificio tiene locales', 'error');
+      $('#pl-locales', el).scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
+    let locales = null; // "Usar la misma" de una planilla que no decía si hay locales: se pregunta una vez
+    if (b.dataset.previa && typeof planillaPrevia(t.id).hayLocales !== 'boolean') {
+      locales = await dialogo({
+        titulo: '¿El edificio tiene locales?', html: '<p>La planilla de la vez pasada no lo decía.</p>', volver: true,
+        botones: [{ texto: 'No', valor: 'no' }, { texto: 'Sí', valor: 'si', clase: 'primario' }],
+      });
+      if (!locales || !abierta) return;
+    }
     p.terminada = false;
     if (b.dataset.previa) {
       const previa = planillaPrevia(t.id);
       Object.assign(p, { modo: previa.modo, pb: !!previa.pb, pisos: previa.pisos || 1, letras: previa.letras || 1,
-        unidades: previa.unidades || 1, letrasPiso: { ...(previa.letrasPiso || {}) } });
-      armarFilas(p, previa.nombres || {});
+        unidades: previa.unidades || 1, letrasPiso: { ...(previa.letrasPiso || {}) },
+        hayLocales: locales ? locales === 'si' : previa.hayLocales, locales: previa.locales || 1 });
+      if (locales === 'si') { // falta saber cuántos: se queda acá, en "¿Cuántos locales hay?"
+        guardar(); dibujar();
+        $('#pl-locales', el).scrollIntoView({ block: 'start' });
+        return;
+      }
+      armarFilas(p, previa);
       p.paso = 'lista';
       avisarArmada(t);
     } else if (b.dataset.modo) p.modo = b.dataset.modo;
     else if (b.dataset.pb) { p.pb = b.dataset.pb === '1'; ordenarLetrasPiso(p); }
+    else if (b.dataset.locales) { p.hayLocales = b.dataset.locales === '1'; p.locales = p.locales || 1; }
     else if (b.dataset.mas || b.dataset.menos) {
       const campo = b.dataset.mas || b.dataset.menos, d = b.dataset.mas ? 1 : -1;
-      const max = { pisos: 60, letras: 26, unidades: 400 }[campo];
+      const max = { pisos: 60, letras: 26, unidades: 400, locales: 30 }[campo];
       p[campo] = Math.min(max, Math.max(1, p[campo] + d));
       ordenarLetrasPiso(p);
     } else if (b.dataset.verpisos) p.verPisos = true;
@@ -197,8 +230,7 @@ function conectarArmar(el) {
       p.letrasPiso = { ...(p.letrasPiso || {}), [piso]: Math.min(26, Math.max(1, letrasDe(p, piso) + d)) };
       ordenarLetrasPiso(p);
     } else if (b.dataset.empezar) {
-      const previa = planillaPrevia(t.id);
-      armarFilas(p, previa && previa.modo === p.modo ? previa.nombres || {} : {});
+      armarFilas(p, planillaPrevia(t.id));
       p.paso = 'lista';
       avisarArmada(t);
     }
@@ -218,9 +250,9 @@ function cuenta(p) {
 /** Parte de arriba: cuántos van marcados, la barra de avance y los títulos de las columnas (con la cuenta de cada una). */
 function htmlCuenta(p) {
   const c = cuenta(p), total = p.filas.length, van = total - c.falta;
-  const que = p.modo === 'PISO' ? 'deptos marcados' : 'unidades marcadas';
+  const que = p.hayLocales ? 'marcados' : p.modo === 'PISO' ? 'deptos marcados' : 'unidades marcadas';
   return `<div class="pl-ancho pl-cuenta"><div class="pl-cuantos">${c.falta ? `${van} de ${total} ${que}, ${c.falta === 1 ? 'falta 1' : 'faltan ' + c.falta}`
-    : p.modo === 'PISO' ? `Están los ${total} deptos marcados` : `Están las ${total} unidades marcadas`}</div>
+    : p.hayLocales ? 'Están todos marcados' : p.modo === 'PISO' ? `Están los ${total} deptos marcados` : `Están las ${total} unidades marcadas`}</div>
     <div class="avance"><i style="width:${total ? Math.round(100 * van / total) : 0}%"></i></div>
     <div class="pl-cols"><span>${p.modo === 'PISO' ? 'Depto' : 'Unidad'}</span>${Object.entries(ACC).map(([k, a]) =>
       `<span>${a.texto}<b>${c[k]}</b></span>`).join('')}<span class="pl-sep">Observación<b>${p.filas.filter((f) => f.obs).length}</b></span></div></div>`;
@@ -234,18 +266,21 @@ function htmlLista() {
   const antes = Object.fromEntries(((planillaPrevia(abierta.t.id) || {}).obs || []).map((o) => [o.u, o.obs]));
   p.filas.forEach((f, i) => {
     const ultima = p.modo === 'PISO' && p.filas[i + 1] && p.filas[i + 1].piso !== f.piso; // línea más marcada entre pisos
+    if (f.esLocal && !(p.filas[i - 1] || {}).esLocal) html += '<div class="pl-grupo">Locales</div>';
     html += `<div class="pl-fila ${f.accion || ''} ${ultima ? 'pl-ult' : ''}" data-i="${i}">
       <div><div class="pl-u">${esc(etiqueta(f))}</div>
+      ${f.esLocal && f.accion ? `<div class="pl-det pl-nota">${esc(f.local.toUpperCase())}</div>` : ''}
+      ${f.esLocal && !f.accion && f.localPrevio ? `<div class="pl-det">La vez pasada: ${esc(f.localPrevio.toUpperCase())}</div>` : ''}
       ${f.accion === 'FUMIGO' && f.nombre ? `<div class="pl-det">Atendió ${esc(f.nombre.toUpperCase())}</div>` : ''}
-      ${antes[f.u] ? `<div class="pl-det pl-antes">La vez pasada: ${esc(String(antes[f.u]).toUpperCase())}</div>` : ''}
-      ${f.obs ? `<div class="pl-det pl-nota">${esc(f.obs.toUpperCase())}</div>` : ''}</div>
+      ${antes[f.u] ? `<div class="pl-det pl-antes">${f.esLocal ? 'Obs. de la vez pasada' : 'La vez pasada'}: ${esc(String(antes[f.u]).toUpperCase())}</div>` : ''}
+      ${f.obs ? `<div class="pl-det ${f.esLocal ? '' : 'pl-nota'}">${f.esLocal ? 'Obs.: ' : ''}${esc(f.obs.toUpperCase())}</div>` : ''}</div>
       ${Object.entries(ACC).map(([k, a]) =>
         `<button type="button" class="pl-op ${k} ${f.accion === k ? 'elegido' : ''}" data-a="${k}" data-i="${i}" aria-label="${esc(etiqueta(f))}: ${a.texto}" aria-pressed="${f.accion === k}">${a.ico}</button>`).join('')}
       <span class="pl-sep"><button type="button" class="pl-op pl-obs ${f.obs ? 'elegido' : ''}" data-obs="${i}" aria-label="${esc(etiqueta(f))}: ${f.obs ? 'cambiar' : 'agregar'} observación">${ico.nota}</button></span>
     </div>`;
   });
   const falta = cuenta(p).falta;
-  html += `<button type="button" class="pl-cambiar" data-cambiar="1">Cambiar pisos o unidades</button></div>
+  html += `<button type="button" class="pl-cambiar" data-cambiar="1">Cambiar pisos, unidades o locales</button></div>
     <div class="pl-pie"><div class="pl-ancho"><button type="button" class="btn primario grande ${falta ? 'falta' : ''}" data-terminar="1">Terminar planilla</button></div></div>`;
   return html;
 }
@@ -268,7 +303,11 @@ function conectarLista(el) {
     }
     if (b.dataset.a) {
       const i = Number(b.dataset.i), f = p.filas[i], a = b.dataset.a;
-      if (a === 'FUMIGO') {
+      if (f.esLocal && (a === 'FUMIGO' || f.accion !== a)) {
+        const r = await pedirLocal(f, a);
+        if (r === null) return;
+        f.accion = a; f.local = r.local; f.nombre = r.nombre;
+      } else if (a === 'FUMIGO') {
         const nombre = await pedirNombre(f);
         if (nombre === null) return;
         f.accion = 'FUMIGO'; f.nombre = nombre;
@@ -315,6 +354,39 @@ async function pedirNombre(f) {
   });
 }
 
+/**
+ * Local: el nombre del local siempre; quién atendió, solo si se fumigó. Si se sabe el nombre de la vez pasada
+ * ya viene escrito, pero igual se pregunta (los locales cambian de un mes a otro, pedido del dueño 22/12/2026).
+ */
+async function pedirLocal(f, a) {
+  const campo = (id, rotulo, ejemplo, valor) => `<label class="pl-campo" for="${id}">${rotulo}</label><input type="text" id="${id}" maxlength="60"
+    placeholder="${ejemplo}" value="${esc(valor || '')}" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase">`;
+  const deAntes = !f.local && f.localPrevio;
+  return dialogo({
+    titulo: `${etiqueta(f)}: ${ACC[a].texto.toLowerCase()}`,
+    html: `${deAntes ? '<p>El nombre es el de la vez pasada. Si cambió, escribí el nuevo.</p>' : ''}${campo('pl-local', 'Nombre del local', 'Escribí el nombre del local', f.local || f.localPrevio)}
+      <div class="pl-chips"><button type="button" class="btn chico" data-sin-nombre="1">No tiene nombre</button></div>
+      ${a === 'FUMIGO' ? campo('pl-nombre', '¿Quién atendió?', 'Escribí el nombre de quien atendió', f.nombre) : ''}${a === 'FUMIGO' && f.previo ? `<p class="pl-ayuda">La vez pasada atendió ${esc(f.previo.toUpperCase())}.</p>` : ''}`,
+    volver: true, foco: false,
+    alAbrir: (raiz) => {
+      const local = $('#pl-local', raiz), nombre = $('#pl-nombre', raiz);
+      $('[data-sin-nombre]', raiz).onclick = () => { local.value = 'SIN NOMBRE'; };
+      local.onfocus = () => local.select(); // al tocarlo, lo que se escribe reemplaza el nombre anterior
+      if (!local.value) local.focus(); else if (nombre && !nombre.value) nombre.focus();
+    },
+    botones: [{
+      texto: 'Guardar', clase: 'primario',
+      validar: (raiz) => {
+        const local = $('#pl-local', raiz).value.trim().toUpperCase();
+        if (!local) { aviso('Escribí el nombre del local', 'error'); return false; }
+        const nombre = a === 'FUMIGO' ? $('#pl-nombre', raiz).value.trim().toUpperCase() : '';
+        if (a === 'FUMIGO' && !nombre) { aviso('Escribí el nombre de quien atendió', 'error'); return false; }
+        return { local, nombre };
+      },
+    }],
+  });
+}
+
 async function pedirObservacion(f) {
   return dialogo({
     titulo: `${etiqueta(f)}: observación`,
@@ -331,7 +403,7 @@ async function pedirObservacion(f) {
 async function terminar() {
   const { t, p } = abierta;
   const c = cuenta(p);
-  if (c.falta === p.filas.length) { aviso('Marcá al menos un departamento', 'error'); return; }
+  if (c.falta === p.filas.length) { aviso(p.hayLocales ? 'Marcá al menos un departamento o local' : 'Marcá al menos un departamento', 'error'); return; }
   if (c.falta) {
     // Decir CUÁLES quedaron sin marcar (por si se saltearon alguno sin querer).
     const faltan = p.filas.map((f, i) => ({ f, i })).filter((x) => !x.f.accion);
@@ -339,7 +411,7 @@ async function terminar() {
       + (faltan.length > 12 ? ` y ${faltan.length - 12} más` : '');
     const r = await dialogo({
       titulo: faltan.length === 1 ? `${etiqueta(faltan[0].f)} quedó sin completar` : `Quedaron ${faltan.length} sin completar`,
-      html: `<p>${faltan.length === 1 ? 'Ese depto' : 'Estos deptos'} no ${faltan.length === 1 ? 'tiene' : 'tienen'} ninguna opción marcada:</p>
+      html: `<p>${faltan.every((x) => x.f.esLocal) ? (faltan.length === 1 ? 'Ese local' : 'Estos locales') : faltan.some((x) => x.f.esLocal) ? 'Estos deptos y locales' : faltan.length === 1 ? 'Ese depto' : 'Estos deptos'} no ${faltan.length === 1 ? 'tiene' : 'tienen'} ninguna opción marcada:</p>
         <p>${nombres}</p>${t.conPlanilla ? '<p>Este edificio es <strong>con planilla</strong>: hay que completar todos (fumigó, no quiso o no había nadie).</p>' : `<p>¿Te ${faltan.length === 1 ? 'lo' : 'los'} salteaste sin querer?</p>`}`,
       volver: true,
       // Edificio con planilla obligatoria: hay que completarla toda (cada depto: fumigó, no quiso o no había nadie).
@@ -363,7 +435,8 @@ async function terminar() {
   }
   const envio = {
     modo: p.modo, pb: p.pb, pisos: p.pisos, letras: p.letras, unidades: p.unidades, letrasPiso: p.letrasPiso || {},
-    filas: p.filas.map(({ u, piso, dto, accion, nombre, obs }) => ({ u, piso, dto, accion, nombre, obs })),
+    hayLocales: p.hayLocales, locales: p.hayLocales ? p.locales : 0,
+    filas: p.filas.map(({ u, piso, dto, accion, nombre, obs, esLocal, local }) => ({ u, piso, dto, accion, nombre, obs, ...(esLocal ? { esLocal, local: accion ? local : '' } : {}) })),
   };
   p.terminada = true;
   guardar();

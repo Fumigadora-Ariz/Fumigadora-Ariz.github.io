@@ -1037,13 +1037,13 @@ async function observacionDueno(t) {
 }
 
 /** "PB-A" → "PB A", "3-B" → "3° B", "7" → "Unidad 7" (como en la planilla). */
-const etiquetaU = (u) => { const m = String(u).match(/^(PB|\d+)-(.+)$/); return m ? (m[1] === 'PB' ? 'PB ' + m[2] : m[1] + '° ' + m[2]) : 'Unidad ' + u; };
+const etiquetaU = (u) => { const m = String(u).match(/^(PB|\d+)-(.+)$/), l = String(u).match(/^L(\d+)$/); return l ? 'Local ' + l[1] : m ? (m[1] === 'PB' ? 'PB ' + m[2] : m[1] + '° ' + m[2]) : 'Unidad ' + u; };
 async function verObsPrevias(t) {
   const p = planillaPrevia(t.id);
   if (!p || !Array.isArray(p.obs) || !p.obs.length) return;
   await dialogo({
     titulo: `Observaciones de la última fumigación (${fechaCorta(p.fecha)})`,
-    html: `<p>${esc(t.nombre || t.direccion || '')}</p><ul class="lista-obs">${p.obs.map((o) => `<li><strong>${esc(etiquetaU(o.u))}:</strong> ${esc(o.obs)}</li>`).join('')}</ul>`,
+    html: `<p>${esc(t.nombre || t.direccion || '')}</p><ul class="lista-obs">${p.obs.map((o) => `<li><strong>${esc(etiquetaU(o.u) + (o.local ? ' ' + o.local : ''))}:</strong> ${esc(o.obs)}</li>`).join('')}</ul>`,
     volver: true, botones: [{ texto: 'Listo', valor: true, clase: 'primario' }],
   });
 }

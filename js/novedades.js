@@ -186,4 +186,18 @@ export const NOVEDADES = [
       ],
     },
   },
+  {
+    id: '2026-12-22c',
+    cambios: [
+      'Planilla: ahora pregunta si el edificio tiene locales y cuántos. En cada local va el nombre y, si se fumigó, quién atendió. También se le puede agregar una observación.',
+      'En el PDF los locales salen en un cuadro aparte, con sus propios totales.',
+      'Con "Usar la misma" queda la cantidad de locales, y el nombre viene escrito para confirmarlo o cambiarlo.',
+    ],
+    operarios: {
+      version: '1.1.2',
+      cambios: [
+        'La misma planilla con locales.',
+      ],
+    },
+  },
 ];

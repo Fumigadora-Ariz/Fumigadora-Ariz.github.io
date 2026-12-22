@@ -201,7 +201,7 @@ body.con-planilla { overflow: hidden; }
 .pl-cuerpo h3 { font-weight: 600; font-size: 1.05rem; margin: 1.3rem 0 .6rem; }
 .pl-caja { background: var(--hoja); border-radius: 18px; padding: 1rem; margin-top: .7rem; box-shadow: 0 1px 2px rgba(16, 36, 62, .07), 0 6px 18px rgba(16, 36, 62, .08); }
 .pl-caja > p { margin: 0 0 .7rem; } .pl-caja > span { display: block; font-weight: 600; margin-bottom: .6rem; }
-.pl-caja .pl-ayuda { color: var(--suave); font-size: .95rem; }
+.pl-ayuda { color: var(--suave); font-size: .95rem; }
 .pl-modos { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
 .pl-modos .btn { flex-direction: column; min-height: 4.6rem; gap: .15rem; }
 .pl-modos small { font-weight: 400; opacity: .85; }
@@ -239,6 +239,8 @@ body.con-planilla { overflow: hidden; }
 .pl-sep { align-self: stretch; margin: -7px 0 -7px 4px; border-left: 1px solid var(--punto); display: grid; place-items: center; }
 .pl-cols .pl-sep { margin-top: 0; align-content: end; padding-bottom: 7px; }
 .pl-fila.pl-falta { background: rgba(255, 212, 0, .35); }
+.pl-grupo { padding: 1.2rem 20px .4rem; font-weight: 600; font-size: min(1.05rem, 19px); border-bottom: 1px solid var(--linea); }
+.pl-campo { display: block; font-weight: 600; margin: .9rem 0 .35rem; }
 .pl-cambiar { display: block; margin: 1rem auto; background: none; border: 0; color: var(--suave); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; min-height: 2.75rem; cursor: pointer; }
 .pl-pie { position: sticky; bottom: 0; z-index: 2; background: var(--fondo); border-top: 1px solid var(--linea); }
 .pl-pie .pl-ancho { padding: .75rem 1.25rem; padding-bottom: calc(.75rem + env(safe-area-inset-bottom)); }
