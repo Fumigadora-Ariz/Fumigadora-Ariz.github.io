@@ -32,6 +32,17 @@ export function fechaLinda(s) {
   if (s === sumarDias(hoy(), 1)) return 'Mañana, ' + base;
   return base.charAt(0).toUpperCase() + base.slice(1);
 }
+/** Pantalla de entrada: "Buen día, Bico" (hasta las 12), "Buenas tardes" (hasta las 20), "Buenas noches". */
+export function saludo(nombre) {
+  const h = new Date().getHours();
+  const s = h >= 5 && h < 12 ? 'Buen día' : h >= 12 && h < 20 ? 'Buenas tardes' : 'Buenas noches';
+  return nombre ? `${s}, ${nombre}` : s;
+}
+/** "Martes 22 de diciembre" (la fecha de hoy, sin "Hoy," adelante) */
+export function fechaDeHoy() {
+  const d = new Date(), n = DIAS[d.getDay()];
+  return `${n.charAt(0).toUpperCase() + n.slice(1)} ${d.getDate()} de ${MESES[d.getMonth()]}`;
+}
 /** "Lunes 21" */
 export function diaCorto(s) {
   const d = deIso(s), n = DIAS[d.getDay()];

@@ -168,14 +168,25 @@ ul.novedades { padding-left: 1.1rem; margin: .5rem 0 0; } ul.novedades li { marg
 @keyframes barra { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
 @media (prefers-reduced-motion: reduce) { .aviso { transition: none; } }
 
-/* ---------- Entrada y bloqueo ---------- */
-.portada { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 2rem 1.25rem; background: var(--marca); color: #fff; text-align: center; }
-.portada img { width: 120px; height: 120px; border-radius: 26px; }
-.portada h1 { margin: 0; font-weight: 500; font-size: 1.6rem; }
-.portada p { margin: 0 auto .5rem; max-width: 420px; color: #dbe5f1; font-size: 1.05rem; }
-.portada .btn { min-height: 3.5rem; font-size: 1.08rem; }
-.portada .btn.amarillo { background: var(--sol); border-color: var(--sol); color: var(--tinta); }
-.portada .btn.claro { background: none; color: #fff; border-color: #6d8cb5; }
+/* ---------- Entrada y bloqueo (elegido por Darío el 22/12/2026): el mismo gris de la app, el logo suelto,
+   el saludo con la fecha y un círculo con la huella ---------- */
+.portada { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; padding: calc(min(17vh, 9.5rem) + env(safe-area-inset-top)) 1.5rem calc(2.2rem + env(safe-area-inset-bottom)); text-align: center; }
+.portada-logo { width: 148px; height: auto; aspect-ratio: 432 / 401; display: block; flex: none; filter: drop-shadow(0 2px 3px rgba(16, 36, 62, .22)) drop-shadow(0 16px 22px rgba(16, 36, 62, .24)); }
+.portada h1 { margin: 2.7rem 0 0; font-weight: 500; font-size: min(2.15rem, 8.2vw); letter-spacing: -.045rem; line-height: 1.12; text-wrap: balance; overflow-wrap: anywhere; }
+.portada-fecha { margin: .6rem 0 0; color: var(--suave); font-size: 1.22rem; }
+.portada-cuerpo { flex: 1; width: 100%; max-width: 420px; display: flex; flex-direction: column; align-items: center; gap: .7rem; padding-top: 1.6rem; }
+.portada-cuerpo p { margin: 0 0 .5rem; color: var(--suave); font-size: 1.1rem; text-wrap: pretty; }
+.portada-cuerpo p strong { color: var(--tinta); }
+.portada .btn { width: 100%; min-height: 3.5rem; font-size: 1.08rem; }
+.portada .btn.claro { width: auto; min-height: 3rem; background: none; border-color: transparent; color: var(--suave); font-weight: 500; }
+/* La huella: el círculo y el texto son un solo botón (sirve igual para PIN, patrón o Windows Hello) */
+.huella { margin-top: auto; background: none; border: 0; padding: .5rem 1.5rem; display: flex; flex-direction: column; align-items: center; gap: 1rem; font-weight: 500; font-size: 1.12rem; color: var(--tinta); cursor: pointer; border-radius: 24px; }
+.huella span { width: 92px; height: 92px; border-radius: 50%; background: var(--hoja); color: var(--marca); display: grid; place-items: center; box-shadow: 0 1px 2px rgba(16, 36, 62, .14), 0 12px 26px rgba(16, 36, 62, .13); }
+.huella i { font-style: normal; }
+.huella + .btn.claro { margin-top: .9rem; }
+.huella:active span { background: #f1f4f7; }
+.huella .ico { width: 46px; height: 46px; stroke-width: 1.35; }
+@media (min-width: 700px) { .portada { justify-content: center; padding-top: 2rem; } .portada-cuerpo { flex: none; } .huella { margin-top: 2.5rem; } }
 
 /* ---------- Planilla de control (pantalla completa encima de la lista) ---------- */
 body.con-planilla { overflow: hidden; }

@@ -4,7 +4,7 @@ import { traerDelFondo } from './api.js';
 import { llamar, llamarYGuardar, memoria, guardarMemoria, tareaEnviando, tareaEnviada, tareaQuitando, tiemposServidor, sesionGuardada, guardarSesion, borrarSesion, eventos, ErrorApi } from './api.js';
 import { bloqueoDisponible, bloqueoConfigurado, configurarBloqueo, desbloquear, olvidarBloqueo } from './bloqueo.js';
 import {
-  esc, $, $$, iso, hoy, deIso, sumarDias, fechaLinda, fechaCorta, diaCorto, nombreMes, plata, horaDe, normalizar,
+  esc, $, $$, iso, hoy, deIso, sumarDias, fechaLinda, fechaCorta, diaCorto, fechaDeHoy, saludo, nombreMes, plata, horaDe, normalizar,
   aviso, dialogo, confirmar, cargando,
 } from './ui.js';
 import { abrirPlanilla, estadoPlanilla } from './planilla.js';
@@ -32,6 +32,7 @@ const estado = {
   clientesVersion: '',
   mesVisto: null, // Date del 1° del mes
   diaElegido: hoy(),
+  hoyVisto: hoy(),
   filtroOp: 'TODOS',
   tareasMes: [],
   ocultoDesde: 0,
@@ -84,6 +85,7 @@ eventos.addEventListener('sesion-vencida', () => {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { estado.ocultoDesde = Date.now(); return; }
+  ponerSaludo(); // si quedó en la entrada, puede haber cambiado la hora o el día
   if (estado.ocultoDesde && Date.now() - estado.ocultoDesde > BLOQUEAR_TRAS_MS && sesionGuardada()) {
     pedirBloqueo();
   } else if (!$('#app').classList.contains('oculto')) {
@@ -193,7 +195,14 @@ async function alEntrarConGoogle(respuesta) {
 
 // ---------- Bloqueo del equipo ----------
 
+/** "Buen día, Darío" y la fecha (esta app la usa solo el dueño). */
+function ponerSaludo() {
+  $('#bloqueo-saludo').textContent = saludo('Darío');
+  $('#bloqueo-fecha').textContent = fechaDeHoy();
+}
+
 async function pedirBloqueo() {
+  ponerSaludo();
   mostrarPantalla('bloqueo');
   const texto = $('#bloqueo-texto');
   const btn = $('#btn-desbloquear');
@@ -207,13 +216,16 @@ async function pedirBloqueo() {
 
   if (!(await bloqueoDisponible())) {
     texto.textContent = 'Este equipo no tiene bloqueo de pantalla. Configurá un PIN, patrón o huella (en la PC: Windows Hello) y volvé a abrir la app.';
+    texto.classList.remove('oculto');
     btn.classList.add('oculto');
     return;
   }
   btn.classList.remove('oculto');
-  if (!bloqueoConfigurado()) {
-    texto.textContent = 'Primera vez en este equipo: tocá el botón y confirmá con la huella, el PIN o Windows Hello. Desde ahora te lo va a pedir cada vez que abras la app.';
-    btn.textContent = 'Activar bloqueo';
+  const nuevo = !bloqueoConfigurado();
+  texto.classList.toggle('oculto', !nuevo); // con el bloqueo ya activado alcanza con la huella
+  $('#btn-desbloquear-texto').textContent = nuevo ? 'Activar bloqueo' : 'Tocá para entrar';
+  if (nuevo) {
+    texto.textContent = 'Primera vez en este equipo: tocá abajo y confirmá con la huella, el PIN o Windows Hello. Desde ahora te lo va a pedir cada vez que abras la app.';
     btn.onclick = async () => {
       try {
         await configurarBloqueo();
@@ -224,8 +236,6 @@ async function pedirBloqueo() {
     };
     return;
   }
-  texto.textContent = 'Desbloqueá con la huella, el PIN o Windows Hello de este equipo.';
-  btn.textContent = 'Desbloquear';
   const intentar = async () => {
     try {
       if (await desbloquear()) entrarALaApp();
@@ -272,6 +282,8 @@ async function mostrarNovedades() {
 
 async function entrarALaApp() {
   estado.ocultoDesde = 0;
+  // La app quedó abierta de ayer y se desbloquea hoy: Agenda y Mis trabajos pasan al día de hoy.
+  if (estado.hoyVisto !== hoy()) { estado.hoyVisto = hoy(); estado.diaElegido = hoy(); estado.misDia = hoy(); estado.mesVisto = null; }
   mostrarPantalla('app');
   if (!appIniciada) {
     appIniciada = true;

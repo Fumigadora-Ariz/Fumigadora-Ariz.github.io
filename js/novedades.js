@@ -172,4 +172,18 @@ export const NOVEDADES = [
       ],
     },
   },
+  {
+    id: '2026-12-22b',
+    cambios: [
+      'La pantalla para entrar es nueva: el logo suelto sobre el gris de la app, el saludo según la hora, la fecha y la huella.',
+      'Si la app quedó abierta de ayer, al desbloquearla pasa sola al día de hoy.',
+    ],
+    operarios: {
+      version: '1.1.1',
+      cambios: [
+        'La misma pantalla para entrar, con el nombre de cada uno.',
+        'Si un celular se saltea una actualización, igual ve el cartel de lo que se perdió.',
+      ],
+    },
+  },
 ];

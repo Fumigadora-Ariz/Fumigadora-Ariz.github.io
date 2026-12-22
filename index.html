@@ -18,20 +18,26 @@
 
   <!-- Entrada con Google -->
   <section id="pantalla-entrar" class="portada oculto">
-    <img src="iconos/icono-192.png" alt="">
-    <h1>Fumigadora Ariz General</h1>
-    <p>Entrá con tu cuenta de Google.</p>
-    <div id="boton-google"></div>
-    <p id="entrar-error" class="oculto"></p>
+    <img class="portada-logo" src="iconos/logo-suelto.webp" alt="">
+    <h1>Fumigadora Ariz</h1>
+    <p class="portada-fecha">General</p>
+    <div class="portada-cuerpo">
+      <p>Entrá con tu cuenta de Google.</p>
+      <div id="boton-google"></div>
+      <p id="entrar-error" class="oculto"></p>
+    </div>
   </section>
 
   <!-- Bloqueo del equipo -->
   <section id="pantalla-bloqueo" class="portada oculto">
-    <img src="iconos/icono-192.png" alt="">
-    <h1>Fumigadora Ariz General</h1>
-    <p id="bloqueo-texto">Desbloqueá con la huella, el PIN o Windows Hello de este equipo.</p>
-    <button type="button" id="btn-desbloquear" class="btn amarillo">Desbloquear</button>
-    <button type="button" id="btn-salir-bloqueo" class="btn oculto">Salir de la cuenta</button>
+    <img class="portada-logo" src="iconos/logo-suelto.webp" alt="">
+    <h1 id="bloqueo-saludo">Fumigadora Ariz</h1>
+    <p id="bloqueo-fecha" class="portada-fecha"></p>
+    <div class="portada-cuerpo">
+      <p id="bloqueo-texto" class="oculto"></p>
+      <button type="button" id="btn-desbloquear" class="huella oculto"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.9 7a8 8 0 0 1 1.1 5v1a6 6 0 0 0 .8 3M8 11a4 4 0 0 1 8 0v1a10 10 0 0 0 2 6M12 11v2a14 14 0 0 0 2.5 8M8 15a18 18 0 0 0 1.8 6M4.9 19a22 22 0 0 1-.9-7v-1a8 8 0 0 1 12-6.95"/></svg></span><i id="btn-desbloquear-texto">Tocá para entrar</i></button>
+      <button type="button" id="btn-salir-bloqueo" class="btn claro oculto">Salir de la cuenta</button>
+    </div>
   </section>
 
   <!-- App -->
