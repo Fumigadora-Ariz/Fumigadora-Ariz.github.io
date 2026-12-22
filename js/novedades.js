@@ -149,7 +149,7 @@ export const NOVEDADES = [
     id: '2026-12-21d',
     cambios: [],
     operarios: {
-      version: '1.0.30',
+      version: '1.0.31',
       cambios: [
         '🔔 Si no comenzaron una tarea, el aviso "Tarea atrasada" les llega a los 5 minutos del horario (antes 15). Con rango horario, a los 5 minutos de la primera hora.',
       ],
