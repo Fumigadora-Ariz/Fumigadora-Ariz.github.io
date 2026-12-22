@@ -33,13 +33,14 @@ body[data-vista=tarea] .pestanas { display: none; }
 
 /* Agenda: la semana (tocando el mes, el mes entero) */
 .cal { display: flex; align-items: flex-start; padding: .8rem .2rem .3rem; border-bottom: 1px solid var(--linea); }
-.cal .flecha { width: 1.7rem; height: 4rem; margin-top: 1.1rem; background: none; border: 0; padding: 0; display: grid; place-items: center; color: var(--suave); cursor: pointer; flex: none; }
+.cal .flecha { width: 1.7rem; height: 4rem; margin-top: .55rem; background: none; border: 0; padding: 0; display: grid; place-items: center; color: var(--suave); cursor: pointer; flex: none; }
 .cal .flecha .ico { width: 18px; height: 18px; } .cal .flecha.sig .ico { transform: none; }
 .cal-grilla { flex: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; }
 .dsem { color: var(--suave); font-size: .82rem; padding-bottom: .2rem; }
-.cal-dia { background: none; border: 0; padding: 0 0 .35rem; cursor: pointer; font-size: 1.1rem; font-weight: 500; min-height: 3.9rem; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
+.cal-dia { position: relative; background: none; border: 0; padding: 0 0 .35rem; cursor: pointer; font-size: 1.1rem; font-weight: 500; min-height: 3.3rem; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
 .cal-dia b { width: min(2.5rem, 11vw); height: min(2.5rem, 11vw); border-radius: 50%; display: grid; place-items: center; font-weight: 500; }
-.cal-dia .cant { display: block; font-size: .8rem; font-weight: 400; color: var(--suave); line-height: 1.2; margin-top: .1rem; }
+/* Cantidad de tareas: globito amarillo en la esquina (abajo del día se confundía con el número de día) */
+.cal-dia .cant { position: absolute; top: -5px; left: calc(50% + min(.5rem, 2.2vw)); min-width: 19px; height: 19px; padding: 0 4px; border-radius: 10px; background: var(--sol); color: var(--tinta); font-weight: 600; font-size: 11.5px; line-height: 19px; box-shadow: 0 0 0 2px var(--fondo); }
 .cal-dia.pasado b { color: var(--suave); } .cal-dia.otro-mes { opacity: .4; }
 .cal-dia.hoy b { box-shadow: inset 0 0 0 1.4px var(--marca); color: var(--tinta); }
 .cal-dia.elegido b { background: var(--marca); color: #fff; }

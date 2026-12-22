@@ -200,4 +200,10 @@ export const NOVEDADES = [
       ],
     },
   },
+  {
+    id: '2026-12-22d',
+    cambios: [
+      'Agenda: la cantidad de tareas de cada día ahora está en un globito amarillo, para que no se confunda con el número del día.',
+    ],
+  },
 ];
