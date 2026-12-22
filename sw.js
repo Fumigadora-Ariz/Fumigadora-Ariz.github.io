@@ -2,7 +2,7 @@
 // Estrategia "abrir con lo guardado y actualizar por detrás": la app abre al instante con la
 // copia del equipo (no espera a internet) y en paralelo baja lo nuevo; la próxima vez que se
 // abre ya usa la versión nueva. Sin conexión, igual abre.
-const VERSION = 'fa-general-1.0.0-20261222-135020';
+const VERSION = 'fa-general-1.0.0-20261222-135627';
 const ARCHIVOS = [
   './', 'index.html', 'diseno.css', 'app.css', 'manifest.webmanifest',
   'letras/barlow-400.woff2', 'letras/barlow-500.woff2', 'letras/barlow-600.woff2', 'letras/barlow-sc-500.woff2', 'letras/barlow-sc-600.woff2',

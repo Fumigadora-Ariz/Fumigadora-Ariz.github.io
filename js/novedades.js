@@ -240,4 +240,14 @@ export const NOVEDADES = [
       ],
     },
   },
+  {
+    id: '2026-12-22h',
+    cambios: [],
+    operarios: {
+      version: '1.1.8',
+      cambios: [
+        'Arreglado: el aviso "Te cambiaron tareas" o "Tenés tareas nuevas" con la app cerrada no salía en ningún celular. Empieza a andar cuando cada uno abre la app con wifi y le queda la versión 1.1.8. Puede tardar unos 15 minutos o más: lo decide Android.',
+      ],
+    },
+  },
 ];
