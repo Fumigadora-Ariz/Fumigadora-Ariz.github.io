@@ -326,6 +326,7 @@ async function entrarALaApp() {
 function aplicarInicio(r) {
   estado.operarios = r.operarios;
   estado.notasClientes = r.notasClientes || {}; // nota con teléfono de cada cliente (se precarga en "+ Tarea")
+  estado.conPlanilla = new Set(r.clientesConPlanilla || []); // clientes que ya tuvieron planilla (viene marcada en "+ Tarea")
   estado.solicitudes = r.solicitudes;
   $('#punto-operarios').textContent = r.solicitudes.length;
   $('#punto-operarios').classList.toggle('oculto', !r.solicitudes.length);
@@ -1845,7 +1846,8 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     <div class="campo" data-solo="FUMIGACION"><span class="etiqueta">¿Va con planilla de control?</span><div class="segmentos">
       <label><input type="radio" name="planilla" value="NO" ${base && !v.conPlanilla ? 'checked' : ''}>No</label>
       <label><input type="radio" name="planilla" value="SI" ${base && v.conPlanilla ? 'checked' : ''}>Sí, con planilla</label></div>
-      <div class="falta" id="planilla-falta"></div></div>
+      <div class="falta" id="planilla-falta"></div>
+      <p class="ayuda oculto" id="planilla-previa">Viene marcada porque otras veces fue con planilla. Si esta no va, tocá "No".</p></div>
     <div class="campo" data-no="AVISO"><span class="etiqueta">¿Se cobra?</span><div class="segmentos">
       <label><input type="radio" name="cobra" value="NO" ${base && !v.seCobra ? 'checked' : ''}>No se cobra</label>
       <label><input type="radio" name="cobra" value="SI" ${base && v.seCobra ? 'checked' : ''}>Sí, se cobra</label></div>
@@ -1948,6 +1950,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
         $('#f-nota').value = guardada; form.dataset.notaGuardada = guardada;
         $('#f-nota-guardada').classList.remove('oculto');
       }
+      planillaDeSiempre(cl);
       dibujarCliente(); actualizar(); mostrarObsPrevia();
     };
     inp.oninput = () => {
@@ -1979,6 +1982,18 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     };
     inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); if (lista[0]) elegir(lista[0]); } };
     $('#cli-manual').onclick = () => { manual = true; v.nombre = inp.value; dibujarCliente(); actualizar(); };
+  }
+
+  /** A ese cliente ya le cargaste una fumigación con planilla: viene marcada "Sí" y la podés cambiar (22/12/2026). */
+  function planillaDeSiempre(cl) {
+    const puesta = form.dataset.planillaPrevia || form.dataset.planillaAuto;
+    if (form.querySelector('input[name=planilla]:checked') && !puesta) return; // ya la contestaste
+    const dir = String(cl.direccion || cl.nombre || '').replace(/\s+/g, ' ').trim().toUpperCase();
+    const va = !!estado.conPlanilla && (estado.conPlanilla.has('CLI:' + cl.id) || estado.conPlanilla.has('DIR:' + dir));
+    delete form.dataset.planillaPrevia; delete form.dataset.planillaAuto;
+    form.querySelectorAll('input[name=planilla]').forEach((x) => { x.checked = va && x.value === 'SI'; });
+    if (va) form.dataset.planillaPrevia = '1';
+    $('#planilla-previa').classList.toggle('oculto', !va);
   }
 
   function actualizar() {
@@ -2068,7 +2083,10 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     }
     // "Otra tarea" que en realidad es fumigación o limpieza de tanque: pasa a ser esa tarea
     // (con cliente, horario, planilla, "Comencé / Finalizar"…). Lo que se escribió va a la nota.
-    if (e.target.name === 'planilla') delete form.dataset.planillaAuto; // lo eligió Darío
+    if (e.target.name === 'planilla') { // lo eligió Darío
+      delete form.dataset.planillaAuto; delete form.dataset.planillaPrevia;
+      $('#planilla-previa').classList.add('oculto');
+    }
     if (e.target.name === 'manualQue' && e.target.value !== 'OTRA') {
       const nuevo = e.target.value;
       const escrito = $('#f-titulo').value.trim();

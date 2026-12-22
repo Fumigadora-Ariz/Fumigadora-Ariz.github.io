@@ -220,4 +220,10 @@ export const NOVEDADES = [
       ],
     },
   },
+  {
+    id: '2026-12-22f',
+    cambios: [
+      'Tarea nueva: si al consorcio ya le cargaste una fumigación con planilla, al elegirlo viene marcado "Sí, con planilla". Si ese día no va, lo cambiás.',
+    ],
+  },
 ];
