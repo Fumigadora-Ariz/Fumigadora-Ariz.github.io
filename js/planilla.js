@@ -18,6 +18,10 @@ const ACC = {
   NADIE: { texto: 'No hay nadie', ico: ico.puerta },
 };
 const OBS = ['Volver otro día', 'Hay mascota', 'Pidió que no fumiguen la cocina'];
+// Desratización: la misma planilla con otras palabras (adentro la acción sigue siendo FUMIGO).
+const esDesrat = () => !!abierta && abierta.t.tipo === 'DESRATIZACION';
+const textoAcc = (a) => (a === 'FUMIGO' && esDesrat() ? 'Desratizó' : ACC[a].texto);
+const observaciones = () => (esDesrat() ? OBS.slice(0, 2) : OBS);
 
 let abierta = null; // { t, p, fin }
 
@@ -134,7 +138,7 @@ function htmlArmar() {
     <div class="pl-stepper"><button type="button" class="btn" data-menos="${campo}" aria-label="Menos">−</button>
     <strong>${valor}</strong><button type="button" class="btn" data-mas="${campo}" aria-label="Más">+</button></div></div>`;
   let html = `<header class="pl-cab"><div class="pl-ancho pl-tit"><button type="button" class="btn-icono" data-salir="1" aria-label="Volver">${ico.atras}</button>
-    <h2>Planilla de control</h2></div></header><div class="pl-cuerpo">
+    <h2>${esDesrat() ? 'Planilla de desratización' : 'Planilla de control'}</h2></div></header><div class="pl-cuerpo">
     <p class="pl-dir dir">${esc(lugar())}</p>`;
   if (previa && previa.modo) {
     html += `<div class="pl-caja pl-previa"><p>La vez pasada (${esc(fechaCorta(previa.fecha))}) fue:<br><strong>${esc(forma(previa))}</strong></p>
@@ -254,8 +258,8 @@ function htmlCuenta(p) {
   return `<div class="pl-ancho pl-cuenta"><div class="pl-cuantos">${c.falta ? `${van} de ${total} ${que}, ${c.falta === 1 ? 'falta 1' : 'faltan ' + c.falta}`
     : p.hayLocales ? 'Están todos marcados' : p.modo === 'PISO' ? `Están los ${total} deptos marcados` : `Están las ${total} unidades marcadas`}</div>
     <div class="avance"><i style="width:${total ? Math.round(100 * van / total) : 0}%"></i></div>
-    <div class="pl-cols"><span>${p.modo === 'PISO' ? 'Depto' : 'Unidad'}</span>${Object.entries(ACC).map(([k, a]) =>
-      `<span>${a.texto}<b>${c[k]}</b></span>`).join('')}<span class="pl-sep">Observación<b>${p.filas.filter((f) => f.obs).length}</b></span></div></div>`;
+    <div class="pl-cols"><span>${p.modo === 'PISO' ? 'Depto' : 'Unidad'}</span>${Object.keys(ACC).map((k) =>
+      `<span>${textoAcc(k)}<b>${c[k]}</b></span>`).join('')}<span class="pl-sep">Observación<b>${p.filas.filter((f) => f.obs).length}</b></span></div></div>`;
 }
 
 function htmlLista() {
@@ -275,7 +279,7 @@ function htmlLista() {
       ${antes[f.u] ? `<div class="pl-det pl-antes">${f.esLocal ? 'Obs. de la vez pasada' : 'La vez pasada'}: ${esc(String(antes[f.u]).toUpperCase())}</div>` : ''}
       ${f.obs ? `<div class="pl-det ${f.esLocal ? '' : 'pl-nota'}">${f.esLocal ? 'Obs.: ' : ''}${esc(f.obs.toUpperCase())}</div>` : ''}</div>
       ${Object.entries(ACC).map(([k, a]) =>
-        `<button type="button" class="pl-op ${k} ${f.accion === k ? 'elegido' : ''}" data-a="${k}" data-i="${i}" aria-label="${esc(etiqueta(f))}: ${a.texto}" aria-pressed="${f.accion === k}">${a.ico}</button>`).join('')}
+        `<button type="button" class="pl-op ${k} ${f.accion === k ? 'elegido' : ''}" data-a="${k}" data-i="${i}" aria-label="${esc(etiqueta(f))}: ${textoAcc(k)}" aria-pressed="${f.accion === k}">${a.ico}</button>`).join('')}
       <span class="pl-sep"><button type="button" class="pl-op pl-obs ${f.obs ? 'elegido' : ''}" data-obs="${i}" aria-label="${esc(etiqueta(f))}: ${f.obs ? 'cambiar' : 'agregar'} observación">${ico.nota}</button></span>
     </div>`;
   });
@@ -344,7 +348,7 @@ async function pedirNombre(f) {
         autocomplete="off" autocapitalize="characters" style="text-transform:uppercase">`,
     volver: true,
     botones: [{
-      texto: 'Fumigó', clase: 'primario',
+      texto: textoAcc('FUMIGO'), clase: 'primario',
       validar: (raiz) => {
         const v = $('#pl-nombre', raiz).value.trim();
         if (!v) { aviso('Escribí el nombre de quien atendió', 'error'); return false; }
@@ -363,7 +367,7 @@ async function pedirLocal(f, a) {
     placeholder="${ejemplo}" value="${esc(valor || '')}" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase">`;
   const deAntes = !f.local && f.localPrevio;
   return dialogo({
-    titulo: `${etiqueta(f)}: ${ACC[a].texto.toLowerCase()}`,
+    titulo: `${etiqueta(f)}: ${textoAcc(a).toLowerCase()}`,
     html: `${deAntes ? '<p>El nombre es el de la vez pasada. Si cambió, escribí el nuevo.</p>' : ''}${campo('pl-local', 'Nombre del local', 'Escribí el nombre del local', f.local || f.localPrevio)}
       <div class="pl-chips"><button type="button" class="btn chico" data-sin-nombre="1">No tiene nombre</button></div>
       ${a === 'FUMIGO' ? campo('pl-nombre', '¿Quién atendió?', 'Escribí el nombre de quien atendió', f.nombre) : ''}${a === 'FUMIGO' && f.previo ? `<p class="pl-ayuda">La vez pasada atendió ${esc(f.previo.toUpperCase())}.</p>` : ''}`,
@@ -390,7 +394,7 @@ async function pedirLocal(f, a) {
 async function pedirObservacion(f) {
   return dialogo({
     titulo: `${etiqueta(f)}: observación`,
-    html: `<textarea id="pl-obs" maxlength="120" rows="2" autocapitalize="characters" style="text-transform:uppercase" placeholder="Escribí algo corto (o tocá una opción)">${esc(f.obs || '')}</textarea>${chips(OBS)}`,
+    html: `<textarea id="pl-obs" maxlength="120" rows="2" autocapitalize="characters" style="text-transform:uppercase" placeholder="Escribí algo corto (o tocá una opción)">${esc(f.obs || '')}</textarea>${chips(observaciones())}`,
     foco: false, volver: true,
     alAbrir: (raiz) => { raiz.addEventListener('click', (e) => { const c = e.target.closest('[data-chip]'); if (c) $('#pl-obs', raiz).value = c.dataset.chip; }); },
     botones: [
@@ -412,7 +416,7 @@ async function terminar() {
     const r = await dialogo({
       titulo: faltan.length === 1 ? `${etiqueta(faltan[0].f)} quedó sin completar` : `Quedaron ${faltan.length} sin completar`,
       html: `<p>${faltan.every((x) => x.f.esLocal) ? (faltan.length === 1 ? 'Ese local' : 'Estos locales') : faltan.some((x) => x.f.esLocal) ? 'Estos deptos y locales' : faltan.length === 1 ? 'Ese depto' : 'Estos deptos'} no ${faltan.length === 1 ? 'tiene' : 'tienen'} ninguna opción marcada:</p>
-        <p>${nombres}</p>${t.conPlanilla ? '<p>Este edificio es <strong>con planilla</strong>: hay que completar todos (fumigó, no quiso o no había nadie).</p>' : `<p>¿Te ${faltan.length === 1 ? 'lo' : 'los'} salteaste sin querer?</p>`}`,
+        <p>${nombres}</p>${t.conPlanilla ? '<p>Este edificio es <strong>con planilla</strong>: hay que completar todos (' + textoAcc('FUMIGO').toLowerCase() + ', no quiso o no había nadie).</p>' : `<p>¿Te ${faltan.length === 1 ? 'lo' : 'los'} salteaste sin querer?</p>`}`,
       volver: true,
       // Edificio con planilla obligatoria: hay que completarla toda (cada depto: fumigó, no quiso o no había nadie).
       botones: t.conPlanilla ? [

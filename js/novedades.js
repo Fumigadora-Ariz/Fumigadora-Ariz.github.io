@@ -226,4 +226,18 @@ export const NOVEDADES = [
       'Tarea nueva: si al consorcio ya le cargaste una fumigación con planilla, al elegirlo viene marcado "Sí, con planilla". Si ese día no va, lo cambiás.',
     ],
   },
+  {
+    id: '2026-12-22g',
+    cambios: [
+      'Tipo de tarea nuevo: "Desratización". Tiene las mismas normas que la fumigación: horario, planilla y aviso si van, "Comencé la tarea", fotos y observaciones.',
+      '"Otra tarea" es para un cliente que no está cargado: elegís qué trabajo es, escribís la dirección ahí mismo y aparecen las preguntas de ese trabajo. Ya no te cambia de tarea.',
+      'Al cargar un cliente a mano te pregunta si es consorcio, servicio o ninguno, y queda guardado así. Si después lo agregás a la hoja de clientes, la app lo reconoce y conserva lo que ya sabía de él.',
+    ],
+    operarios: {
+      version: '1.1.7',
+      cambios: [
+        'Ven las tareas de Desratización, con los mismos botones y la misma planilla que en una fumigación.',
+      ],
+    },
+  },
 ];

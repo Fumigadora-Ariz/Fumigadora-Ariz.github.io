@@ -16,11 +16,13 @@ import { ico } from './iconos.js';
 const DUENO = 'DUENO';
 alCambiarPlanilla(() => redibujarListas());
 
-/** Fumigación de consorcio o servicio: puede llevar planilla de control (igual que en el celular). */
-const llevaPlanilla = (t) => t.tipo === 'FUMIGACION' && (t.clienteTipo === 'CONSORCIO' || t.clienteTipo === 'SERVICIO');
-const TIPOS = { FUMIGACION: 'Fumigación', TANQUE: 'Limpieza de tanque', COBRAR: 'Cobrar', AVISO: 'Llevar aviso', MANUAL: 'Otra tarea' };
+/** Fumigación y desratización tienen las mismas normas (desde 22/12/2026). */
+const CON_PLANILLA = ['FUMIGACION', 'DESRATIZACION'];
+/** De consorcio o servicio (o cualquiera cargada "con planilla"): puede llevar planilla de control, igual que en el celular. */
+const llevaPlanilla = (t) => CON_PLANILLA.includes(t.tipo) && (t.conPlanilla || t.clienteTipo === 'CONSORCIO' || t.clienteTipo === 'SERVICIO');
+const TIPOS = { FUMIGACION: 'Fumigación', DESRATIZACION: 'Desratización', TANQUE: 'Limpieza de tanque', COBRAR: 'Cobrar', AVISO: 'Llevar aviso', MANUAL: 'Otra tarea' };
 // Tipos con horario obligatorio (un horario puntual o "Sin horario" marcado a propósito).
-const HORA_OBLIGATORIA = ['FUMIGACION', 'TANQUE'];
+const HORA_OBLIGATORIA = ['FUMIGACION', 'DESRATIZACION', 'TANQUE'];
 const ESTADOS = { PENDIENTE: 'Pendiente', HECHA: 'Hecha', PASADA: 'Pasada', BORRADA: 'Borrada' };
 const BLOQUEAR_TRAS_MS = 5 * 60 * 1000;
 // Solo para probar en esta PC (localhost): permite saltear el bloqueo.
@@ -326,7 +328,8 @@ async function entrarALaApp() {
 function aplicarInicio(r) {
   estado.operarios = r.operarios;
   estado.notasClientes = r.notasClientes || {}; // nota con teléfono de cada cliente (se precarga en "+ Tarea")
-  estado.conPlanilla = new Set(r.clientesConPlanilla || []); // clientes que ya tuvieron planilla (viene marcada en "+ Tarea")
+  // Clientes que ya tuvieron planilla en ese tipo de tarea (viene marcada en "+ Tarea").
+  estado.conPlanilla = { FUMIGACION: new Set(r.clientesConPlanilla || []), DESRATIZACION: new Set(r.clientesConPlanillaDesrat || []) };
   estado.solicitudes = r.solicitudes;
   $('#punto-operarios').textContent = r.solicitudes.length;
   $('#punto-operarios').classList.toggle('oculto', !r.solicitudes.length);
@@ -956,7 +959,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
   const prevPl = t.estado === 'PENDIENTE' && llevaPlanilla(t) && t.operarioId === DUENO ? planillaPrevia(t.id) : null;
   const nObsPl = prevPl && Array.isArray(prevPl.obs) ? prevPl.obs.length : 0;
   if (prevTq) datos.push(dato(ico.antes, `<small>Última observación (${esc(fechaCorta(prevTq.fecha))})</small><br>${esc(prevTq.texto)}`));
-  if (nObsPl) datos.push(`<button type="button" class="dato" data-acc="obsprev" data-id="${t.id}">${ico.antes}<div>${nObsPl === 1 ? '1 observación' : nObsPl + ' observaciones'} de la última fumigación (${esc(fechaCorta(prevPl.fecha))})</div>${ico.abrir}</button>`);
+  if (nObsPl) datos.push(`<button type="button" class="dato" data-acc="obsprev" data-id="${t.id}">${ico.antes}<div>${nObsPl === 1 ? '1 observación' : nObsPl + ' observaciones'} de la última planilla (${esc(fechaCorta(prevPl.fecha))})</div>${ico.abrir}</button>`);
   // Aviso entregado: en mano o con fotos (un solo link: la carpeta del aviso con todas sus fotos).
   if (hecha && t.tipo === 'AVISO') {
     if (t.entregaAviso !== 'FOTO') datos.push(dato(ico.si, 'Aviso entregado en mano'));
@@ -1063,7 +1066,7 @@ async function verObsPrevias(t) {
   const p = planillaPrevia(t.id);
   if (!p || !Array.isArray(p.obs) || !p.obs.length) return;
   await dialogo({
-    titulo: `Observaciones de la última fumigación (${fechaCorta(p.fecha)})`,
+    titulo: `Observaciones de la última planilla (${fechaCorta(p.fecha)})`,
     html: `<p>${esc(t.nombre || t.direccion || '')}</p><ul class="lista-obs">${p.obs.map((o) => `<li><strong>${esc(etiquetaU(o.u) + (o.local ? ' ' + o.local : ''))}:</strong> ${esc(o.obs)}</li>`).join('')}</ul>`,
     volver: true, botones: [{ texto: 'Listo', valor: true, clase: 'primario' }],
   });
@@ -1166,8 +1169,8 @@ async function agregarFotosDueno(t) {
   } finally { cargando(false); }
 }
 
-/** Fumigación y limpieza de tanque llevan "Comencé la tarea" antes de "Finalizar tarea". */
-function llevaInicio(t) { return t.tipo === 'FUMIGACION' || t.tipo === 'TANQUE'; }
+/** Fumigación, desratización y limpieza de tanque llevan "Comencé la tarea" antes de "Finalizar tarea". */
+function llevaInicio(t) { return HORA_OBLIGATORIA.includes(t.tipo); }
 
 /** "Comencé la tarea" en Mis trabajos: se ve al instante y se manda por detrás. */
 function comenzarTareaDueno(t, callado = false) {
@@ -1595,7 +1598,7 @@ async function vistaMisTrabajos() {
   } finally { cargando(false); }
 }
 
-/** Mis trabajos: la última planilla de cada edificio de hoy (para "N observaciones de la última fumigación"). */
+/** Mis trabajos: la última planilla de cada edificio de hoy (para "N observaciones de la última planilla"). */
 const previasPedidas = new Set();
 function traerPreviasMias(lista) {
   const faltan = lista.filter((t) => t.estado === 'PENDIENTE' && llevaPlanilla(t) && t.fecha <= hoy() && !previasPedidas.has(t.id));
@@ -1791,14 +1794,16 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
   }
   // base: tarea ya respondida (la que se edita, o una de la tanda que se corrige).
   const base = t || pre;
-  const v = t || pre || {
+  const v = { // copia: lo que se escribe acá no toca la tarea guardada
     fecha: params.get('fecha') || hoy(), operarioId: params.get('op') || '', tipo: 'FUMIGACION', horario: '',
     clienteId: '', clienteTipo: 'MANUAL', nombre: '', direccion: '', conPlanilla: false, seCobra: false, monto: null,
     comprobante: '', aviso: 'NO', avisoProximo: '', nota: '', detalleAviso: '', titulo: '',
+    ...(base || {}),
   };
   let cliente = v.clienteId ? (estado.clientes.find((x) => x.id === v.clienteId) ||
     { id: v.clienteId, tipo: v.clienteTipo, nombre: v.nombre, direccion: v.direccion, importe: v.monto, recibo: v.comprobante === 'RECIBO' }) : null;
   let manual = !v.clienteId && !!(v.nombre || v.direccion);
+  let catManual = manual ? v.clienteTipo : ''; // cliente a mano: Consorcio, Servicio o Ninguno (hay que elegirlo)
 
   // Horario: puntual, "Sin horario" o rango ("se puede hacer de tal hora a tal hora").
   const modoHora0 = v.rangoDesde ? 'RANGO' : v.horario ? 'HORA'
@@ -1822,14 +1827,13 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     <div class="campo"><span class="etiqueta">Tipo de tarea</span><div class="segmentos sueltos" id="f-tipo">
       ${Object.entries(TIPOS).map(([k, n]) => `<label><input type="radio" name="tipo" value="${k}" ${v.tipo === k ? 'checked' : ''}>${n}</label>`).join('')}
     </div></div>
-    <div class="campo" data-solo="MANUAL"><span class="etiqueta">¿Qué trabajo es?</span><div class="segmentos sueltos" id="f-que">
-      <label><input type="radio" name="manualQue" value="FUMIGACION">Fumigación</label>
-      <label><input type="radio" name="manualQue" value="TANQUE">Limpieza de tanque</label>
+    <div class="campo" id="que-box"><span class="etiqueta">¿Qué trabajo es?</span><div class="segmentos sueltos" id="f-que">
+      ${HORA_OBLIGATORIA.map((k) => `<label><input type="radio" name="manualQue" value="${k}">${TIPOS[k]}</label>`).join('')}
       <label><input type="radio" name="manualQue" value="OTRA" ${base && base.tipo === 'MANUAL' ? 'checked' : ''}>Otra cosa</label></div>
       <div class="falta" id="que-falta"></div></div>
-    <div class="campo" data-solo="MANUAL"><label for="f-titulo">¿Qué hay que hacer?</label>
+    <div class="campo" id="titulo-box"><label for="f-titulo">¿Qué hay que hacer?</label>
       <input type="text" id="f-titulo" maxlength="120" placeholder="Ej.: Comprar veneno en el depósito" value="${esc(v.titulo)}"></div>
-    <div class="campo"><label for="f-buscar">Cliente <span class="ayuda" data-solo="MANUAL">(opcional)</span></label>
+    <div class="campo" id="campo-cliente"><label for="f-buscar">Cliente <span class="ayuda" data-solo="MANUAL">(opcional)</span></label>
       <div id="cliente-box"></div></div>
     ${v.detalleAviso ? `<div class="campo" data-solo="AVISO"><label for="f-detalle-aviso">Detalles del aviso (cargado antes)</label>
       <textarea id="f-detalle-aviso" class="mayus" maxlength="500">${esc(v.detalleAviso)}</textarea></div>` : ''}
@@ -1843,7 +1847,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
         <div class="rango-fila"><span>Desde</span>${campoHora('f-desde', v.rangoDesde || '')}</div>
         <div class="rango-fila"><span>Hasta</span>${campoHora('f-hasta', v.rangoHasta || '')}</div></div>
       <div class="falta" id="hora-falta"></div></div>
-    <div class="campo" data-solo="FUMIGACION"><span class="etiqueta">¿Va con planilla de control?</span><div class="segmentos">
+    <div class="campo" data-solo="FUMIGACION DESRATIZACION"><span class="etiqueta">¿Va con planilla de control?</span><div class="segmentos">
       <label><input type="radio" name="planilla" value="NO" ${base && !v.conPlanilla ? 'checked' : ''}>No</label>
       <label><input type="radio" name="planilla" value="SI" ${base && v.conPlanilla ? 'checked' : ''}>Sí, con planilla</label></div>
       <div class="falta" id="planilla-falta"></div>
@@ -1883,39 +1887,47 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
   const form = $('#form-tarea');
   conectarHoras(form);
   ajustarTextos(form);
-  const tipoSel = () => form.querySelector('input[name=tipo]:checked').value;
+  // "Otra tarea" con un trabajo elegido (cliente que no está cargado): se queda en "Otra tarea", pero la tarea
+  // ES de ese tipo y tiene todas sus normas (pedido del dueño 22/12/2026).
+  const esOtra = () => form.querySelector('input[name=tipo]:checked').value === 'MANUAL';
+  const queSel = () => { const r = form.querySelector('input[name=manualQue]:checked'); return r ? r.value : ''; };
+  const tipoSel = () => (esOtra() && HORA_OBLIGATORIA.includes(queSel()) ? queSel() : form.querySelector('input[name=tipo]:checked').value);
   const modoHora = () => { const r = form.querySelector('input[name=modoHora]:checked'); return r ? r.value : ''; };
   const cobraRespondido = () => !!form.querySelector('input[name=cobra]:checked');
   const cobra = () => cobraRespondido() && form.querySelector('input[name=cobra]:checked').value === 'SI';
-  const tipoCliente = () => (cliente ? cliente.tipo : (manual && $('#f-cat') ? $('#f-cat').value : 'MANUAL'));
+  const tipoCliente = () => (cliente ? cliente.tipo : (manual && catManual) || 'MANUAL');
   const tieneCliente = () => ['CONSORCIO', 'SERVICIO'].includes(tipoCliente());
   const avisoSel = () => form.querySelector('input[name=aviso]:checked').value;
-  const esConsorcio = () => (cliente ? cliente.tipo : (manual ? $('#f-cat') && $('#f-cat').value : '')) === 'CONSORCIO';
+  const esConsorcio = () => tipoCliente() === 'CONSORCIO';
+  // A mano: apenas se escribe algo (o si el trabajo necesita cliente) hay que decir qué es.
+  const faltaCat = () => !cliente && manual && !catManual && (tipoSel() !== 'MANUAL' || !!(v.nombre.trim() || v.direccion.trim()));
 
   function dibujarCliente() {
     const box = $('#cliente-box');
     if (cliente) {
       box.innerHTML = `<div class="cliente-elegido"><div><strong>${esc(cliente.nombre)}</strong>
         ${cliente.direccion !== cliente.nombre ? `<br><small>${esc(cliente.direccion)}</small>` : ''}
-        <br><small>${cliente.tipo === 'CONSORCIO' ? 'Consorcio' : cliente.tipo === 'SERVICIO' ? 'Servicio' : 'Otro'}${cliente.propio ? ' · cargado a mano antes' : ''}${cliente.importe != null ? ' · ' + esc(plata(cliente.importe)) : ''}${cliente.recibo ? ' · RECIBO' : ''}</small></div>
+        <br><small>${cliente.tipo === 'CONSORCIO' ? 'Consorcio' : cliente.tipo === 'SERVICIO' ? 'Servicio' : 'Ni consorcio ni servicio'}${cliente.propio ? ' · cargado a mano antes' : ''}${cliente.importe != null ? ' · ' + esc(plata(cliente.importe)) : ''}${cliente.recibo ? ' · RECIBO' : ''}</small></div>
         <button type="button" class="btn chico" id="cli-cambiar">Cambiar</button></div>`;
       $('#cli-cambiar').onclick = () => { cliente = null; manual = false; dibujarCliente(); actualizar(); $('#f-buscar').focus(); };
       return;
     }
     if (manual) {
-      box.innerHTML = `<div class="fila-2">
-        <input type="text" id="f-nombre" placeholder="Nombre / razón social" value="${esc(v.nombre)}" aria-label="Nombre">
-        <input type="text" id="f-direccion" placeholder="Dirección" value="${esc(v.direccion)}" aria-label="Dirección"></div>
-        <div class="fila-2" style="margin-top:.5rem"><select id="f-cat" aria-label="Tipo de cliente">
-          <option value="MANUAL" ${v.clienteTipo === 'MANUAL' ? 'selected' : ''}>Otro</option>
-          <option value="CONSORCIO" ${v.clienteTipo === 'CONSORCIO' ? 'selected' : ''}>Consorcio</option>
-          <option value="SERVICIO" ${v.clienteTipo === 'SERVICIO' ? 'selected' : ''}>Servicio</option></select></div>
+      box.innerHTML = `<input type="text" id="f-direccion" maxlength="120" placeholder="Dirección" value="${esc(v.direccion)}" aria-label="Dirección">
+        <input type="text" id="f-nombre" maxlength="120" placeholder="Nombre / razón social (opcional)" value="${esc(v.nombre)}" aria-label="Nombre (opcional)" style="margin-top:.5rem">
+        <div class="campo" style="margin:.7rem 0 0"><span class="etiqueta">¿Es consorcio o servicio?</span><div class="segmentos" id="f-cat">
+          ${[['CONSORCIO', 'Consorcio'], ['SERVICIO', 'Servicio'], ['MANUAL', 'Ninguno']].map(([k, n]) =>
+            `<label><input type="radio" name="catManual" value="${k}" ${catManual === k ? 'checked' : ''}>${n}</label>`).join('')}</div>
+          <div class="falta" id="cat-falta"></div></div>
         <button type="button" class="btn chico btn-cambio" id="cli-buscar">Mejor buscarlo en la lista de clientes</button>`;
       $('#cli-buscar').onclick = () => { manual = false; dibujarCliente(); actualizar(); };
       // Al salir del campo se ve cómo queda escrito (mayúscula y "N°").
-      $('#f-direccion').onblur = (e) => { e.target.value = formaDireccion(e.target.value); };
-      $('#f-nombre').onblur = (e) => { e.target.value = formaNombre(e.target.value, $('#f-direccion').value); };
-      $('#f-cat').onchange = actualizar;
+      const dir = $('#f-direccion'), nom = $('#f-nombre');
+      dir.oninput = () => { v.direccion = dir.value; actualizar(); };
+      nom.oninput = () => { v.nombre = nom.value; actualizar(); };
+      dir.onblur = () => { v.direccion = dir.value = formaDireccion(dir.value); };
+      nom.onblur = () => { v.nombre = nom.value = formaNombre(nom.value, dir.value); };
+      $$('input[name=catManual]', box).forEach((x) => { x.onchange = () => { catManual = x.value; }; });
       return;
     }
     box.innerHTML = `<div class="buscador"><input type="text" id="f-buscar" autocomplete="off"
@@ -1981,15 +1993,21 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
       const b = e.target.closest('button[data-i]'); if (b) elegir(lista[Number(b.dataset.i)]);
     };
     inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); if (lista[0]) elegir(lista[0]); } };
-    $('#cli-manual').onclick = () => { manual = true; v.nombre = inp.value; dibujarCliente(); actualizar(); };
+    $('#cli-manual').onclick = () => {
+      manual = true;
+      const escrito = inp.value.trim();
+      if (escrito) { if (/\d/.test(escrito)) v.direccion = formaDireccion(escrito); else v.nombre = formaNombre(escrito, ''); }
+      dibujarCliente(); actualizar();
+    };
   }
 
-  /** A ese cliente ya le cargaste una fumigación con planilla: viene marcada "Sí" y la podés cambiar (22/12/2026). */
+  /** A ese cliente ya le cargaste una tarea de este tipo con planilla: viene marcada "Sí" y la podés cambiar (22/12/2026). */
   function planillaDeSiempre(cl) {
     const puesta = form.dataset.planillaPrevia || form.dataset.planillaAuto;
     if (form.querySelector('input[name=planilla]:checked') && !puesta) return; // ya la contestaste
     const dir = String(cl.direccion || cl.nombre || '').replace(/\s+/g, ' ').trim().toUpperCase();
-    const va = !!estado.conPlanilla && (estado.conPlanilla.has('CLI:' + cl.id) || estado.conPlanilla.has('DIR:' + dir));
+    const ya = (estado.conPlanilla || {})[tipoSel()];
+    const va = !!ya && (ya.has('CLI:' + cl.id) || ya.has('DIR:' + dir));
     delete form.dataset.planillaPrevia; delete form.dataset.planillaAuto;
     form.querySelectorAll('input[name=planilla]').forEach((x) => { x.checked = va && x.value === 'SI'; });
     if (va) form.dataset.planillaPrevia = '1';
@@ -1998,7 +2016,12 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
 
   function actualizar() {
     const tipo = tipoSel();
-    $$('[data-solo]', form).forEach((el) => el.classList.toggle('oculto', el.dataset.solo !== tipo));
+    $$('[data-solo]', form).forEach((el) => el.classList.toggle('oculto', !el.dataset.solo.split(' ').includes(tipo)));
+    // Otra tarea: primero qué trabajo es; "¿Qué hay que hacer?" solo si es otra cosa.
+    const otra = esOtra(), que = queSel();
+    $('#que-box').classList.toggle('oculto', !otra);
+    $('#titulo-box').classList.toggle('oculto', !otra || que !== 'OTRA');
+    $('#campo-cliente').classList.toggle('oculto', otra && !que);
     // Llevar aviso: nunca se cobra, siempre sin horario y sin aviso del mes siguiente.
     // (Las "Llevar aviso" cargadas antes del 16/12/2026 se editan como estaban.)
     const avisoSimple = tipo === 'AVISO' && !(t && t.tipo === 'AVISO');
@@ -2019,22 +2042,24 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
       : modo === 'RANGO' && $('#f-desde').value >= $('#f-hasta').value ? 'La hora "hasta" tiene que ser después de "desde".' : '';
     // Consorcio o servicio: "¿Se cobra?" hay que contestarlo sí o sí.
     // Lo mismo en la tarea manual ("Otra tarea").
-    const faltaCobra = (tieneCliente() || tipo === 'MANUAL') && !cobraRespondido();
+    const faltaCobra = (tieneCliente() || tipo === 'MANUAL' || (manual && !cliente && !avisoSimple)) && !cobraRespondido();
     // Si se cobra, sin valor no se carga.
     const faltaMonto = cobra() && !(Number($('#f-monto').value) > 0);
     $('#cobra-falta').textContent = faltaCobra ? 'Falta responder: ¿se cobra o no?' : faltaMonto ? 'Falta completar el valor a cobrar.' : '';
-    // Otra tarea: hay que decir qué trabajo es (si es fumigación o tanque, se convierte en esa tarea).
-    const faltaQue = tipo === 'MANUAL' && !form.querySelector('input[name=manualQue]:checked');
-    $('#que-falta').textContent = faltaQue ? 'Falta responder: ¿es fumigación, limpieza de tanque u otra cosa?' : '';
-    // Fumigación de consorcio: "¿Va con planilla?" sí o sí. Las demás arrancan en "No".
+    // Otra tarea: hay que decir qué trabajo es.
+    const faltaQue = otra && !que;
+    $('#que-falta').textContent = faltaQue ? 'Falta responder: ¿qué trabajo es?' : '';
+    const sinCat = faltaCat();
+    if ($('#cat-falta')) $('#cat-falta').textContent = sinCat ? 'Falta elegir: consorcio, servicio o ninguno de los dos.' : '';
+    // Fumigación o desratización de consorcio: "¿Va con planilla?" sí o sí. Las demás arrancan en "No".
     // (el "No" puesto solo se saca si después pasa a ser consorcio, para que pregunte)
     if (esConsorcio() && form.dataset.planillaAuto) { form.querySelectorAll('input[name=planilla]').forEach((x) => { x.checked = false; }); delete form.dataset.planillaAuto; }
-    if (tipo === 'FUMIGACION' && !esConsorcio() && !form.querySelector('input[name=planilla]:checked')) {
+    if (CON_PLANILLA.includes(tipo) && !esConsorcio() && !form.querySelector('input[name=planilla]:checked')) {
       form.querySelector('input[name=planilla][value=NO]').checked = true; form.dataset.planillaAuto = '1';
     }
-    const faltaPlanilla = tipo === 'FUMIGACION' && esConsorcio() && !form.querySelector('input[name=planilla]:checked');
+    const faltaPlanilla = CON_PLANILLA.includes(tipo) && esConsorcio() && !form.querySelector('input[name=planilla]:checked');
     $('#planilla-falta').textContent = faltaPlanilla ? 'Falta responder: ¿va con planilla o no?' : '';
-    const bloqueado = faltaHora || faltaCobra || faltaMonto || faltaQue || faltaPlanilla;
+    const bloqueado = faltaHora || faltaCobra || faltaMonto || faltaQue || faltaPlanilla || sinCat;
     // Con tanda y el formulario sin empezar: "Guardar" guarda solo las de la tanda.
     const soloTanda = tanda.length && formVacio();
     const n = soloTanda ? tanda.length : tanda.length + 1;
@@ -2042,7 +2067,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     $('#btn-guardar').textContent = t ? 'Guardar cambios' : !tanda.length ? 'Guardar tarea' : n === 1 ? 'Guardar 1 tarea' : `Guardar las ${n}`;
     if ($('#f-agregar')) $('#f-agregar').disabled = bloqueado;
     $('#btn-guardar').title = soloTanda ? '' : faltaHora ? 'Falta elegir el horario o "Sin horario"' : faltaCobra ? 'Falta responder si se cobra'
-      : faltaMonto ? 'Falta el valor a cobrar' : faltaQue ? 'Falta decir qué trabajo es' : faltaPlanilla ? 'Falta responder si va con planilla' : '';
+      : faltaMonto ? 'Falta el valor a cobrar' : faltaQue ? 'Falta decir qué trabajo es' : faltaPlanilla ? 'Falta responder si va con planilla' : sinCat ? 'Falta decir si es consorcio, servicio o ninguno' : '';
     $('#cobro-box').classList.toggle('oculto', !cobra());
     const cons = esConsorcio();
     $('#aviso-box').classList.toggle('oculto', !cons || tipo === 'TANQUE' || avisoSimple);
@@ -2066,7 +2091,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
       box.classList.toggle('oculto', !o);
     } catch { box.classList.add('oculto'); }
   }
-  form.addEventListener('change', (e) => { if (e.target.name === 'tipo') mostrarObsPrevia(); });
+  form.addEventListener('change', (e) => { if (['tipo', 'manualQue'].includes(e.target.name)) mostrarObsPrevia(); });
 
   // Horario, "Sin horario" y rango se excluyen: se elige uno de los tres.
   ['f-hora', 'f-desde', 'f-hasta'].forEach((id) => $('#' + id).addEventListener('input', actualizar));
@@ -2081,24 +2106,26 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
         if (comp) comp.checked = true;
       }
     }
-    // "Otra tarea" que en realidad es fumigación o limpieza de tanque: pasa a ser esa tarea
-    // (con cliente, horario, planilla, "Comencé / Finalizar"…). Lo que se escribió va a la nota.
     if (e.target.name === 'planilla') { // lo eligió Darío
       delete form.dataset.planillaAuto; delete form.dataset.planillaPrevia;
       $('#planilla-previa').classList.add('oculto');
     }
     if (e.target.name === 'manualQue' && e.target.value !== 'OTRA') {
-      const nuevo = e.target.value;
+      // Lo que ya se había escrito en "¿Qué hay que hacer?" no se pierde: va a la nota.
       const escrito = $('#f-titulo').value.trim();
       if (escrito && !$('#f-nota').value.toUpperCase().includes(escrito.toUpperCase())) {
         $('#f-nota').value = (escrito + ($('#f-nota').value ? ' — ' + $('#f-nota').value : '')).toUpperCase();
         $('#f-nota').dispatchEvent(new Event('input'));
       }
       $('#f-titulo').value = '';
-      e.target.checked = false;
-      form.querySelector(`input[name=tipo][value=${nuevo}]`).checked = true;
-      aviso(`Se carga como ${TIPOS[nuevo]}: completá el cliente y el horario.`, 'ok');
+      // El cliente no está cargado: directo a escribir la dirección (si hace falta, está "Mejor buscarlo en la lista").
+      if (!cliente && !manual) { manual = true; dibujarCliente(); }
     }
+    // Se fue de "Otra tarea" (o eligió "Otra cosa") sin escribir el cliente: vuelve el buscador.
+    if (['tipo', 'manualQue'].includes(e.target.name) && manual && !HORA_OBLIGATORIA.includes(esOtra() ? queSel() : '')
+      && !v.nombre.trim() && !v.direccion.trim()) { manual = false; catManual = ''; dibujarCliente(); }
+    // Cambió el trabajo: la planilla que viene marcada es la de ese tipo de tarea.
+    if (['tipo', 'manualQue'].includes(e.target.name) && cliente) planillaDeSiempre(cliente);
     if (e.target.name === 'tipo' && e.target.value === 'COBRAR' && !cobra()) {
       form.querySelector('input[name=cobra][value=SI]').checked = true;
       form.dispatchEvent(new Event('change'));
@@ -2166,7 +2193,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
       nota: $('#f-nota').value.trim().toUpperCase(),
       // Borró el teléfono de la nota guardada de este cliente: se olvida.
       olvidarNota: !!form.dataset.notaGuardada && !tieneTelefono($('#f-nota').value),
-      conPlanilla: tipo === 'FUMIGACION' && !!form.querySelector('input[name=planilla][value=SI]:checked'),
+      conPlanilla: CON_PLANILLA.includes(tipo) && !!form.querySelector('input[name=planilla][value=SI]:checked'),
       seCobra: cobra(),
       titulo: tipo === 'MANUAL' ? $('#f-titulo').value.trim().toUpperCase() : '',
       detalleAviso: tipo === 'AVISO' && $('#f-detalle-aviso') ? $('#f-detalle-aviso').value.trim().toUpperCase() : '',
@@ -2175,7 +2202,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
       Object.assign(d, { clienteId: cliente.id, clienteTipo: cliente.tipo, nombre: cliente.nombre, direccion: cliente.direccion });
     } else if (manual) {
       const dir = formaDireccion($('#f-direccion').value);
-      Object.assign(d, { clienteId: '', clienteTipo: $('#f-cat').value, nombre: formaNombre($('#f-nombre').value, $('#f-direccion').value), direccion: dir });
+      Object.assign(d, { clienteId: '', clienteTipo: catManual || 'MANUAL', nombre: formaNombre($('#f-nombre').value, $('#f-direccion').value), direccion: dir });
     } else {
       Object.assign(d, { clienteId: '', clienteTipo: 'MANUAL', nombre: '', direccion: '' });
     }
@@ -2198,9 +2225,12 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     if (modoHora() === 'HORA' && !d.horario) return aviso('Falta elegir la hora', 'error');
     if (modoHora() === 'RANGO' && (!d.rangoDesde || !d.rangoHasta)) return aviso('Falta elegir de qué hora a qué hora', 'error');
     if (modoHora() === 'RANGO' && d.rangoDesde >= d.rangoHasta) return aviso('La hora "hasta" tiene que ser después de "desde"', 'error');
-    if ((['CONSORCIO', 'SERVICIO'].includes(d.clienteTipo) || tipo === 'MANUAL') && !cobraRespondido()) return aviso('Falta responder si se cobra', 'error');
+    if (faltaCat()) return aviso('Falta elegir si es consorcio, servicio o ninguno', 'error');
+    if ((['CONSORCIO', 'SERVICIO'].includes(d.clienteTipo) || tipo === 'MANUAL' || (manual && !cliente && tipo !== 'AVISO')) && !cobraRespondido()) return aviso('Falta responder si se cobra', 'error');
     if (d.seCobra && !(d.monto > 0)) return aviso('Falta completar el valor a cobrar', 'error');
     if (tipo === 'MANUAL' && !d.titulo) return aviso('Escribí qué hay que hacer', 'error');
+    if (esOtra() && !queSel()) return aviso('Falta decir qué trabajo es', 'error');
+    if (tipo !== 'MANUAL' && !cliente && manual && !d.direccion) return aviso('Escribí la dirección', 'error');
     if (tipo !== 'MANUAL' && !d.nombre && !d.direccion) return aviso('Elegí un cliente o cargalo a mano', 'error');
     if (d.seCobra && (d.monto == null || isNaN(d.monto))) return aviso('Poné el monto a cobrar', 'error');
     if (d.seCobra && !d.comprobante) return aviso('Elegí recibo o factura', 'error');
