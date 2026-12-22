@@ -102,10 +102,11 @@ h3.grupo { font-weight: 600; font-size: .95rem; color: var(--suave); margin: 1.4
 .dato small { color: var(--suave); font-size: .92rem; }
 button.dato { width: 100%; text-align: left; background: none; border-width: 0 0 1px; cursor: pointer; font-weight: 500; }
 .dato ul { list-style: none; margin: .2rem 0 0; padding: 0; color: var(--suave); font-size: .93rem; line-height: 1.4; }
-.dato .par, .hoja > .par { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: .55rem; }
+/* Dos botones a la par; si el texto no entra (letra grande), pasan uno abajo del otro en vez de cortarse. */
+.par { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .55rem; }
+.par > .btn { flex: 1 1 0; min-width: max-content; }
 .dato .par { margin-left: calc(-20px - .65rem); }
-.dato .par:has(> :only-child) { grid-template-columns: 1fr; }
-.par .btn { min-height: 2.75rem; padding: .3rem .4rem; }
+.hoja .par .btn { min-height: 2.75rem; padding: .3rem .45rem; font-size: .97rem; }
 .par .btn .ico { width: 18px; height: 18px; color: var(--suave); }
 .primero-planilla { margin: .8rem 0 0; padding-left: .75rem; box-shadow: inset 3px 0 var(--sol); line-height: 1.3; }
 .no-realizada { margin: .8rem 0 0; padding-left: .75rem; box-shadow: inset 3px 0 var(--rojo); line-height: 1.3; }

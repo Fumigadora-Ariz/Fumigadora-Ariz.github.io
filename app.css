@@ -111,7 +111,7 @@ body[data-vista=tarea] main { padding-bottom: 0; }
 .quitar-cli { float: right; color: var(--rojo); font-size: .9rem; padding: .2rem .4rem; }
 .cliente-elegido { display: flex; align-items: center; gap: .6rem; background: var(--hoja); border-radius: 12px; padding: .7rem .8rem; }
 .cliente-elegido > div { flex: 1; min-width: 0; } .cliente-elegido strong { font: 600 1.14rem/1.2 var(--dir); text-transform: uppercase; } .cliente-elegido small { color: var(--suave); font-size: .92rem; }
-.btn.btn.btn.btn.btn.btn.btn.btn-cambio { display: flex; width: 100%; justify-content: flex-start; background: none; border: 0; padding: .5rem 0 0; min-height: 2.4rem; font-weight: 500; text-align: left; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--punto); }
+.btn.btn.btn.btn.btn.btn.btn.btn.btn.btn.btn-cambio { display: flex; width: 100%; justify-content: flex-start; background: none; border: 0; padding: .5rem 0 0; min-height: 2.4rem; font-weight: 500; text-align: left; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--punto); }
 .btn-cambio:active { background: none; }
 .dato-previo { padding-left: .75rem; box-shadow: inset 3px 0 var(--punto); margin-bottom: 1.1rem; line-height: 1.3; }
 .tanda { margin: .9rem .75rem 0; background: var(--hoja); border-radius: 18px; padding: .9rem 1rem; }
@@ -132,13 +132,13 @@ body[data-vista=tarea] main { padding-bottom: 0; }
 
 /* Operarios y sesiones */
 .caja { margin: .9rem .75rem 0; background: var(--hoja); border-radius: 18px; overflow: hidden; box-shadow: 0 1px 2px rgba(16, 36, 62, .07), 0 6px 18px rgba(16, 36, 62, .08); }
-.solicitud { padding: 1rem; box-shadow: inset 4px 0 var(--sol), 0 6px 18px rgba(16, 36, 62, .08); } .solicitud .par { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin-top: .8rem; }
+.solicitud { padding: 1rem; box-shadow: inset 4px 0 var(--sol), 0 6px 18px rgba(16, 36, 62, .08); } .solicitud .par { margin-top: .8rem; }
 .op { border-top: 1px solid var(--linea-hoja); } .op:first-child { border-top: 0; } .op.inhabilitado summary { opacity: .55; }
 .op summary { display: flex; align-items: center; gap: .85rem; padding: .85rem 1rem; cursor: pointer; list-style: none; } .op summary::-webkit-details-marker { display: none; }
 .op .letra { width: 2.6rem; height: 2.6rem; border-radius: 50%; background: var(--marca); color: #fff; font-weight: 600; display: grid; place-items: center; flex: none; }
 .op summary > div { flex: 1; min-width: 0; font-size: .94rem; color: var(--suave); line-height: 1.3; } .op summary strong { display: block; font-size: 1.14rem; color: var(--tinta); }
 .op summary .ico { width: 18px; height: 18px; color: var(--punto); transition: transform .2s; } .op[open] summary .ico { transform: rotate(90deg); }
-.op-mas { padding: 0 1rem 1rem 4.45rem; color: var(--suave); font-size: .95rem; } .op-mas .par { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: .8rem; } .op-mas .btn { min-height: 2.75rem; padding: .3rem; font-size: .97rem; }
+.op-mas { padding: 0 1rem 1rem 4.45rem; color: var(--suave); font-size: .95rem; } .op-mas .par { margin-top: .8rem; } .op-mas .btn { min-height: 2.75rem; padding: .3rem; font-size: .97rem; }
 .ver-ok { color: var(--verde); font-weight: 500; } .ver-mal { color: var(--rojo); font-weight: 500; }
 .ses { display: flex; align-items: center; gap: .6rem; padding: .75rem 1rem; border-top: 1px solid var(--linea-hoja); line-height: 1.3; } .ses:first-child { border-top: 0; } .ses > div { flex: 1; min-width: 0; } .ses small { color: var(--suave); }
 .agregar { margin: .8rem .75rem 0; } .agregar .btn { width: 100%; min-height: 3.2rem; background: none; border-color: #aab3bf; }
