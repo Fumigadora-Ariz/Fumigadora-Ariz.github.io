@@ -1,12 +1,12 @@
 ﻿{
     "web":  {
-                "version":  "1.1.4",
-                "url":  "https://fumigadora-ariz.github.io/operarios/web-1.1.4.zip",
-                "checksum":  "349726cd3d6ef39015b42b79b804889bc52bda8884be0e675710c2048e5995c7",
+                "version":  "1.1.5",
+                "url":  "https://fumigadora-ariz.github.io/operarios/web-1.1.5.zip",
+                "checksum":  "c4c124ea79502fe861dedee71cffef18b0385d1e7ab5dfd866af1a583bf5c16b",
                 "apkMinima":  "1.0.0"
             },
     "apk":  {
-                "version":  "1.0.4",
+                "version":  "1.0.5",
                 "url":  "https://fumigadora-ariz.github.io/operarios/fumigadora-ariz.apk"
             }
 }
