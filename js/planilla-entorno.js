@@ -30,7 +30,7 @@ export async function mandarPlanilla(t, planilla) {
   try {
     const nueva = await llamar('tareas.planilla', { id: t.id, planilla });
     tareaEnviada(t.id, nueva);
-    aviso(nueva.planillaPdfId ? 'Planilla guardada y PDF listo ✓' : 'Planilla guardada, pero el PDF falló: tocá "Generar el PDF"', nueva.planillaPdfId ? 'ok' : 'error');
+    aviso(nueva.planillaPdfId ? 'Planilla guardada y PDF listo' : 'Planilla guardada, pero el PDF falló: tocá "Generar el PDF"', nueva.planillaPdfId ? 'ok' : 'error');
   } catch (e) {
     const p = borradorPlanilla(t.id);
     if (p) { p.terminada = false; guardarBorradorPlanilla(t.id, p); }

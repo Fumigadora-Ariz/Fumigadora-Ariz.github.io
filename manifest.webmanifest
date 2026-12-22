@@ -8,7 +8,7 @@
   "display": "standalone",
   "orientation": "any",
   "background_color": "#12335c",
-  "theme_color": "#12335c",
+  "theme_color": "#e2e5e9",
   "lang": "es-AR",
   "icons": [
     { "src": "iconos/icono-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },

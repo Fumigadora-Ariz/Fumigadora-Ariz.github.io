@@ -4,12 +4,13 @@ import { traerDelFondo } from './api.js';
 import { llamar, llamarYGuardar, memoria, guardarMemoria, tareaEnviando, tareaEnviada, tareaQuitando, tiemposServidor, sesionGuardada, guardarSesion, borrarSesion, eventos, ErrorApi } from './api.js';
 import { bloqueoDisponible, bloqueoConfigurado, configurarBloqueo, desbloquear, olvidarBloqueo } from './bloqueo.js';
 import {
-  esc, $, $$, iso, hoy, deIso, sumarDias, fechaLinda, fechaCorta, nombreMes, plata, horaDe, normalizar,
+  esc, $, $$, iso, hoy, deIso, sumarDias, fechaLinda, fechaCorta, diaCorto, nombreMes, plata, horaDe, normalizar,
   aviso, dialogo, confirmar, cargando,
 } from './ui.js';
 import { abrirPlanilla, estadoPlanilla } from './planilla.js';
 import { traerPlanillaPrevia, alCambiarPlanilla, planillaPrevia } from './planilla-entorno.js';
 import { NOVEDADES } from './novedades.js';
+import { ico } from './iconos.js';
 
 const DUENO = 'DUENO';
 alCambiarPlanilla(() => redibujarListas());
@@ -36,6 +37,7 @@ const estado = {
   ocultoDesde: 0,
   turno: 0, // cada pantalla que se abre suma 1; una carga vieja no dibuja encima de una nueva
   saltarMemoria: false, // después de un cambio propio: no mostrar lo guardado (estaría desactualizado)
+  abiertas: {}, // tarea desplegada en cada lista: { agenda, mis, resumen } ('' = la cerró a propósito)
   resaltar: null, // id de la tarea a mostrar resaltada al dibujar el día (viene del buscador)
   // Buscador de tareas de la agenda (rango de fechas + texto + estado).
   busca: { texto: '', desde: '', hasta: '', filtro: 'TODAS', lista: null, clave: '', traidaEn: 0, verLista: true },
@@ -262,17 +264,15 @@ async function mostrarNovedades() {
   const enGeneral = nuevas.flatMap((n) => n.cambios || []);
   const deOps = nuevas.filter((n) => n.operarios && Array.isArray(n.operarios.cambios) && n.operarios.cambios.length);
   const html = (enGeneral.length ? `<p><strong>En tu app:</strong></p>${lista(enGeneral)}` : '') +
-    deOps.map((n) => `<p><strong>📱 En la app de los operarios (${esc(n.operarios.version || '')}):</strong></p>${lista(n.operarios.cambios)}`).join('');
+    deOps.map((n) => `<p><strong>En la app de los operarios (${esc(n.operarios.version || '')}):</strong></p>${lista(n.operarios.cambios)}`).join('');
   // Se marca como visto recién cuando el cartel ya está armado (si algo falla, aparece la próxima vez).
   try { localStorage.setItem(K_NOVEDADES, ultima.id); } catch { /* sin memoria */ }
-  await dialogo({ titulo: '✨ Se actualizó la app', html, botones: [{ texto: 'Entendido', valor: true, clase: 'primario' }] });
+  await dialogo({ titulo: 'Se actualizó la app', html, botones: [{ texto: 'Entendido', valor: true, clase: 'primario' }] });
 }
 
 async function entrarALaApp() {
   estado.ocultoDesde = 0;
   mostrarPantalla('app');
-  const s = sesionGuardada();
-  $('#barra-equipo').textContent = s ? s.equipo : 'General';
   if (!appIniciada) {
     appIniciada = true;
     window.addEventListener('hashchange', mostrarRuta);
@@ -319,7 +319,7 @@ function aplicarInicio(r) {
   const s = sesionGuardada();
   const pedidos = s && s.esCasa ? (r.pedidosExcel || 0) : 0;
   const banner = $('#banner-pedidos');
-  banner.textContent = pedidos === 1 ? '📋 Hay 1 pedido para pasar al Excel' : `📋 Hay ${pedidos} pedidos para pasar al Excel`;
+  banner.textContent = pedidos === 1 ? 'Hay 1 pedido para pasar al Excel' : `Hay ${pedidos} pedidos para pasar al Excel`;
   banner.classList.toggle('oculto', !pedidos || location.hash.startsWith('#/pedidos'));
 }
 
@@ -367,6 +367,7 @@ function mostrarRuta() {
   const params = new URLSearchParams(query || '');
   const partes = ruta.split('/');
   $$('.pestanas a').forEach((a) => a.classList.toggle('activa', a.dataset.ruta === partes[0]));
+  document.body.dataset.vista = partes[0]; // el diseño de cada pantalla (app.css)
   $('#fab').classList.toggle('oculto', !['agenda', 'mis'].includes(partes[0]));
   window.scrollTo(0, 0);
   if (partes[0] === 'pedidos') $('#banner-pedidos').classList.add('oculto');
@@ -382,6 +383,31 @@ function mostrarRuta() {
   }
 }
 
+/** Encabezado: título de la pantalla (HTML ya escapado), lo que va antes y los botones propios de esa pantalla. */
+function cabecera(titulo, { antes = '', acciones = '' } = {}) {
+  $('#cab-izq').innerHTML = antes;
+  $('#cab-titulo').innerHTML = titulo;
+  $('#cab-acc').innerHTML = acciones;
+}
+
+/** Tocar una tarea la despliega (y cierra la que estaba abierta). clave: 'agenda', 'mis' o 'resumen'. */
+function conectarAbrir(raiz, clave) {
+  $$('button[data-abrir]', raiz).forEach((b) => b.onclick = () => {
+    const el = b.closest('.t'), abrir = !el.classList.contains('abierta');
+    $$('.t.abierta', raiz).forEach((x) => x.classList.remove('abierta'));
+    el.classList.toggle('abierta', abrir);
+    estado.abiertas[clave] = abrir ? b.dataset.abrir : '';
+    if (abrir) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  });
+}
+
+/** Bloque de un operario: franja azul con su nombre y cuánto va, y sus tareas abajo. */
+function bloqueOperario(id, lista, html) {
+  const h = lista.filter((t) => t.estado === 'HECHA').length;
+  return `<section class="bl"><div class="bl-cab"><b>${esc(id === DUENO ? 'Mis trabajos' : nombreOperario(id))}</b><span>${h} de ${lista.length} ${lista.length === 1 ? 'hecha' : 'hechas'}</span></div>
+    <div class="avance"><i style="width:${Math.round(100 * h / lista.length)}%"></i></div><div class="ruta">${html}</div></section>`;
+}
+
 // ---------- Agenda (calendario por operario) ----------
 
 async function vistaAgenda() {
@@ -394,13 +420,14 @@ async function vistaAgenda() {
   c.dataset.vista = 'agenda';
   // El buscador se conserva tal cual al volver a dibujar la agenda (no se pierde lo escrito ni el foco).
   const buscaVieja = $('#busqueda');
-  c.innerHTML =`<div id="busqueda"></div><div class="cal"><div class="cal-cab">
-      <button type="button" class="btn chico" id="mes-ant" aria-label="Mes anterior">‹</button>
-      <h2>${esc(nombreMes(m.getFullYear(), m.getMonth()))}</h2>
-      <button type="button" class="btn chico" id="mes-sig" aria-label="Mes siguiente">›</button></div>
+  const anio = m.getFullYear() === new Date().getFullYear() ? '' : ' ' + m.getFullYear();
+  cabecera(`<button type="button" id="ver-mes" aria-expanded="${!!estado.verMes}" title="Ver el mes entero o la semana">${esc(nombreMes(m.getFullYear(), m.getMonth()).split(' ')[0] + anio)}${ico.abajo}</button>`,
+    { acciones: `<button type="button" class="btn-icono" id="btn-buscar" title="Buscar tarea" aria-label="Buscar tarea">${ico.lupa}</button>` });
+  c.innerHTML = `<div id="busqueda"></div><div class="cal">
+      <button type="button" class="flecha" id="mes-ant">${ico.atras}</button>
       <div class="cal-grilla" id="grilla"></div>
-      <button type="button" class="cal-ver-mes" id="ver-mes">${estado.verMes ? 'Ver solo la semana ▴' : 'Ver el mes entero ▾'}</button></div>
-    <div class="chips" id="chips"></div>
+      <button type="button" class="flecha" id="mes-sig">${ico.abrir}</button></div>
+    <div class="tabs" id="chips"></div>
     <div id="lista-dia"><p class="vacio">Cargando…</p></div>`;
   // Con el mes entero las flechas cambian de mes; con la semana sola, de semana.
   const flecha = (paso) => {
@@ -416,7 +443,9 @@ async function vistaAgenda() {
   $('#mes-sig').setAttribute('aria-label', estado.verMes ? 'Mes siguiente' : 'Semana siguiente');
   $('#ver-mes').onclick = () => {
     estado.verMes = !estado.verMes;
-    $('#ver-mes').textContent = estado.verMes ? 'Ver solo la semana ▴' : 'Ver el mes entero ▾';
+    $('#ver-mes').setAttribute('aria-expanded', String(!!estado.verMes));
+    $('#mes-ant').setAttribute('aria-label', estado.verMes ? 'Mes anterior' : 'Semana anterior');
+    $('#mes-sig').setAttribute('aria-label', estado.verMes ? 'Mes siguiente' : 'Semana siguiente');
     // Al volver a la semana: la del día elegido (si estaba mirando otro mes, se va a ese mes).
     const dd = deIso(estado.diaElegido);
     if (!estado.verMes && (dd.getMonth() !== m.getMonth() || dd.getFullYear() !== m.getFullYear())) {
@@ -425,6 +454,11 @@ async function vistaAgenda() {
     dibujarGrilla(inicioGrilla, m.getMonth());
   };
   if (buscaVieja) $('#busqueda').replaceWith(buscaVieja); else dibujarBusqueda();
+  $('#btn-buscar').onclick = () => {
+    estado.busca.visible = !estado.busca.visible;
+    $('#busqueda').classList.toggle('oculto', !estado.busca.visible);
+    if (estado.busca.visible) $('#b-texto').focus();
+  };
   dibujarChips();
   const turno = ++estado.turno;
   // El mes anterior y el siguiente se traen por detrás, así al cambiar de mes se ve al instante.
@@ -488,8 +522,8 @@ function precargarTodo() {
 function dibujarChips() {
   const ops = [{ id: 'TODOS', nombre: 'Todos' }, ...estado.operarios.filter((o) => o.habilitado), { id: DUENO, nombre: 'Yo' }];
   $('#chips').innerHTML = ops.map((o) =>
-    `<button type="button" class="chip ${estado.filtroOp === o.id ? 'activo' : ''}" data-op="${esc(o.id)}">${esc(o.nombre)}</button>`).join('');
-  $$('#chips .chip').forEach((b) => b.onclick = () => {
+    `<button type="button" class="${estado.filtroOp === o.id ? 'activo' : ''}" data-op="${esc(o.id)}">${esc(o.nombre)}</button>`).join('');
+  $$('#chips button').forEach((b) => b.onclick = () => {
     estado.filtroOp = b.dataset.op; dibujarChips();
     const m = estado.mesVisto;
     const ini = new Date(m); ini.setDate(1 - ((m.getDay() + 6) % 7));
@@ -514,7 +548,7 @@ function dibujarGrilla(inicio, mes) {
     const s = iso(d);
     const cls = ['cal-dia', !semana && d.getMonth() !== mes ? 'otro-mes' : '', s === hoy() ? 'hoy' : '',
       s === estado.diaElegido ? 'elegido' : '', s < hoy() ? 'pasado' : ''].join(' ');
-    html += `<button type="button" class="${cls}" data-dia="${s}">${d.getDate()}${porDia[s] ? `<span class="cant">${porDia[s]}</span>` : ''}</button>`;
+    html += `<button type="button" class="${cls}" data-dia="${s}" aria-label="${esc(diaCorto(s))}${porDia[s] ? ', ' + porDia[s] + (porDia[s] === 1 ? ' tarea' : ' tareas') : ''}"><b>${d.getDate()}</b>${porDia[s] ? `<span class="cant">${porDia[s]}</span>` : ''}</button>`;
     d.setDate(d.getDate() + 1);
   }
   $('#grilla').innerHTML = html;
@@ -563,6 +597,7 @@ async function moverTarea(id, paso, desde = 'agenda') {
   // Varios toques seguidos: se manda solo el último orden (y de a un pedido), así el servidor no se satura.
   const clave = t.fecha + '|' + t.operarioId;
   const p = ORDEN_PEND[clave] || (ORDEN_PEND[clave] = { antes: new Map(pend.map((x) => [x.id, x.orden])) });
+  estado.abiertas[desde] = id; // sigue desplegada, así la puede seguir moviendo
   pend.forEach((x, n) => { x.orden = n; }); // se ve al instante
   redibujar();
   const el = document.querySelector(`[data-tarjeta="${CSS.escape(id)}"]`);
@@ -597,25 +632,27 @@ function dibujarDia() {
   const lista = estado.tareasMes.filter((t) => t.fecha === dia &&
     t.estado !== 'BORRADA' && t.estado !== 'PASADA' && (estado.filtroOp === 'TODOS' || t.operarioId === estado.filtroOp));
   const cont = $('#lista-dia');
-  let html = `<h2 class="dia">${esc(fechaLinda(dia))}</h2>`;
+  let html = '';
+  if (estado.resaltar && lista.some((t) => t.id === estado.resaltar)) estado.abiertas.agenda = estado.resaltar;
   if (!lista.length) {
-    html += `<p class="vacio">No hay tareas${estado.filtroOp !== 'TODOS' ? ' para ' + esc(nombreOperario(estado.filtroOp)) : ''} este día.</p>`;
+    html += `<p class="vacio">No hay tareas${estado.filtroOp !== 'TODOS' ? ' para ' + esc(nombreOperario(estado.filtroOp)) : ''} el ${esc(diaCorto(dia).toLowerCase())}.</p>`;
   } else {
     const grupos = {};
     lista.forEach((t) => { (grupos[t.operarioId] = grupos[t.operarioId] || []).push(t); });
     const orden = [...estado.operarios.map((o) => o.id), DUENO].filter((id) => grupos[id]);
+    const abierta = estado.abiertas.agenda;
     orden.forEach((id) => {
-      const n = grupos[id].length;
-      html += `<h3 class="grupo"><span>${esc(id === DUENO ? 'Mis trabajos' : nombreOperario(id))}</span><span class="cuenta">${n} ${n === 1 ? 'tarea' : 'tareas'}</span></h3>`;
       const pend = ordenDelDia(grupos[id].filter((t) => t.estado === 'PENDIENTE'));
       const resto = grupos[id].filter((t) => t.estado !== 'PENDIENTE').sort(porHorario);
       const mueve = pend.length > 1 && pend.some((t) => !t.horario);
-      html += pend.map((t, i) => tarjetaTarea(t, { mov: mueve && !t.horario ? { subir: i > 0, bajar: i < pend.length - 1 } : null })).join('');
-      html += resto.map((t) => tarjetaTarea(t)).join('');
+      html += bloqueOperario(id, grupos[id],
+        pend.map((t, i) => tarjetaTarea(t, { abierta, mov: mueve && !t.horario ? { subir: i > 0, bajar: i < pend.length - 1 } : null })).join('')
+        + resto.map((t) => tarjetaTarea(t, { abierta })).join(''));
     });
   }
   cont.innerHTML = html;
   $$('button[data-mov]', cont).forEach((b) => b.onclick = () => moverTarea(b.dataset.id, Number(b.dataset.mov)));
+  conectarAbrir(cont, 'agenda');
   conectarAcciones(cont, () => vistaAgenda());
   // Tarea elegida en el buscador: se muestra y se resalta.
   if (estado.resaltar) {
@@ -640,27 +677,27 @@ function dibujarBusqueda() {
   const b = estado.busca;
   if (!b.desde) { b.desde = sumarDias(hoy(), -90); b.hasta = sumarDias(hoy(), 60); }
   const box = $('#busqueda');
-  box.className = 'panel busca';
+  if (b.texto) b.visible = true;
+  box.className = 'busca' + (b.visible ? '' : ' oculto');
   box.innerHTML = `<div class="busca-fila">
-      <input type="text" id="b-texto" enterkeyhint="search" autocomplete="off" placeholder="🔍 Buscar tarea: dirección o razón social" aria-label="Buscar tarea" value="${esc(b.texto)}">
-      <button type="button" class="btn chico ${b.texto ? '' : 'oculto'}" id="b-cerrar" aria-label="Borrar búsqueda">✕</button></div>
+      <input type="text" id="b-texto" enterkeyhint="search" autocomplete="off" placeholder="Dirección o razón social" aria-label="Buscar tarea" value="${esc(b.texto)}">
+      <button type="button" class="btn-icono" id="b-cerrar" aria-label="Cerrar la búsqueda">${ico.no}</button></div>
     <div id="b-mas" class="${b.texto ? '' : 'oculto'}">
       <div class="fila-2">
         <div class="campo"><label for="b-desde">Desde</label><input type="date" id="b-desde" value="${esc(b.desde)}"></div>
         <div class="campo"><label for="b-hasta">Hasta</label><input type="date" id="b-hasta" value="${esc(b.hasta)}"></div></div>
-      <div class="chips" id="b-filtro">${Object.entries(FILTROS_BUSCA).map(([k, n]) =>
-        `<button type="button" class="chip ${b.filtro === k ? 'activo' : ''}" data-f="${k}">${n}</button>`).join('')}</div>
+      <div class="tabs" id="b-filtro">${Object.entries(FILTROS_BUSCA).map(([k, n]) =>
+        `<button type="button" class="${b.filtro === k ? 'activo' : ''}" data-f="${k}">${n}</button>`).join('')}</div>
       <div id="b-res"></div></div>`;
   const inp = $('#b-texto', box);
   let espera;
   inp.oninput = () => {
     b.texto = inp.value; b.verLista = true;
     $('#b-mas', box).classList.toggle('oculto', !b.texto);
-    $('#b-cerrar', box).classList.toggle('oculto', !b.texto);
     clearTimeout(espera); espera = setTimeout(buscarTareas, 300);
   };
   inp.onfocus = () => { $('#b-mas', box).classList.remove('oculto'); if (!b.texto) $('#b-res', box).innerHTML = '<p class="ayuda">Escribí parte de la dirección o de la razón social.</p>'; };
-  $('#b-cerrar', box).onclick = () => { b.texto = ''; b.verLista = true; dibujarBusqueda(); };
+  $('#b-cerrar', box).onclick = () => { b.texto = ''; b.verLista = true; b.visible = false; dibujarBusqueda(); };
   const cambioFecha = () => {
     b.desde = $('#b-desde', box).value; b.hasta = $('#b-hasta', box).value;
     b.lista = null; buscarTareas();
@@ -670,7 +707,7 @@ function dibujarBusqueda() {
   $('#b-filtro', box).onclick = (e) => {
     const ch = e.target.closest('[data-f]'); if (!ch) return;
     b.filtro = ch.dataset.f; b.verLista = true;
-    $$('#b-filtro .chip', box).forEach((x) => x.classList.toggle('activo', x === ch));
+    $$('#b-filtro button', box).forEach((x) => x.classList.toggle('activo', x === ch));
     pintarResultados();
   };
   if (b.texto) buscarTareas();
@@ -742,7 +779,7 @@ async function abrirDeBusqueda(t) {
   if (t.estado === 'PASADA' || t.estado === 'BORRADA') {
     const r = await dialogo({
       titulo: t.estado === 'PASADA' ? 'Tarea pasada a otro día' : 'Tarea borrada',
-      html: `<p class="ayuda">${esc(fechaLinda(t.fecha))} · ${esc(nombreOperario(t.operarioId))}</p>${tarjetaTarea(t, { soloVer: true })}`,
+      html: `<p class="ayuda">${esc(fechaLinda(t.fecha))} · ${esc(nombreOperario(t.operarioId))}</p>${tarjetaTarea(t, { soloVer: true, abierta: t.id })}`,
       botones: t.estado === 'PASADA' && t.pasadaA
         ? [{ texto: 'Cerrar', valor: false }, { texto: 'Ir al ' + fechaCorta(t.pasadaA), valor: 'ir', clase: 'primario' }]
         : [{ texto: 'Cerrar', valor: false, clase: 'primario' }],
@@ -793,142 +830,169 @@ function conWhatsapp(texto) {
   });
 }
 
-function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false } = {}) {
-  const atrasada = esAtrasada(t);
-  const titulo = t.tipo === 'MANUAL' ? String(t.titulo || '').toUpperCase() : (t.nombre || t.direccion);
-  const sub = [];
-  if (t.tipo === 'MANUAL' && (t.nombre || t.direccion)) sub.push(t.nombre === t.direccion ? t.nombre : [t.nombre, t.direccion].filter(Boolean).join(' — '));
-  else if (t.nombre && t.direccion && t.direccion !== t.nombre) sub.push(t.direccion); // sin nombre, la dirección ya es el título
-  // Lo escrito a mano siempre en mayúscula (también en las tareas cargadas antes).
-  // Notas: un poco más chicas que la dirección y resaltadas, para que se vean bien.
-  const notas = [];
-  if (t.tipo === 'AVISO' && t.detalleAviso) notas.push('AVISO: ' + t.detalleAviso.toUpperCase());
-  if (t.nota) notas.push('📝 ' + t.nota.toUpperCase());
-  if (t.observaciones) notas.push((t.operarioId === DUENO ? '📝 OBSERVACIÓN: ' : 'OBSERVACIONES DEL OPERARIO: ') + t.observaciones.toUpperCase());
+/** Un renglón de los datos de la tarea abierta: ícono y texto. */
+const dato = (icono, html) => `<div class="dato">${icono}<div>${html}</div></div>`;
+const enlace = (url, texto) => `<a class="btn" href="${url}" target="_blank" rel="noopener">${ico.ver}${texto}</a>`;
+const botonCompartir = (t, deTarea) => `<button type="button" class="btn" data-compartir-fotos="${esc(t.id)}" ${deTarea ? 'data-fotos-tarea="1"' : ''}>${ico.compartir}Compartir</button>`;
 
-  const marcas = [];
-  // Consorcio / Servicio: va al lado del tipo de tarea ("FUMIGACIÓN · SERVICIO").
-  const cli = t.clienteTipo === 'CONSORCIO' || t.clienteTipo === 'SERVICIO'
-    ? `<span class="cli"> · ${t.clienteTipo === 'CONSORCIO' ? 'Consorcio' : 'Servicio'}</span>` : '';
-  if (t.conPlanilla) marcas.push('<span class="marca">Con planilla</span>');
-  if (t.seCobra) marcas.push(`<span class="marca cobrar">💵 Cobrar ${esc(plata(t.monto))} · ${t.comprobante === 'RECIBO' ? 'Recibo' : 'Factura'}</span>`);
-  if (t.aviso === 'MANO') marcas.push(`<span class="marca amarillo">Dejar aviso para el mes que viene A MANO${t.avisoProximo ? ': ' + esc(t.avisoProximo) : ''}</span>`);
-  if (t.aviso === 'IMPRESO') marcas.push('<span class="marca rojo">Dejar aviso para el mes que viene IMPRESO</span>');
-  if (t.estado === 'HECHA') {
-    if (t.seCobra) marcas.push(t.abono === 'SI' ? '<span class="marca verde">Abonó</span>' : '<span class="marca rojo">No abonó</span>');
-    if (t.aviso !== 'NO') marcas.push(t.avisoEntregado === 'SI' ? '<span class="marca verde">Aviso entregado</span>' : '<span class="marca rojo">Aviso NO entregado</span>');
-    if (t.tipo === 'AVISO') {
-      marcas.push(t.entregaAviso === 'FOTO'
-        ? marcaFotosAviso(t)
-        : '<span class="marca verde">Aviso entregado en mano</span>');
-    }
-    if (t.conPlanilla && !t.planillaUsada) marcas.push('<span class="marca rojo">❌ Faltó la planilla</span>');
-    if (t.hechaEn) marcas.push(`<span class="marca">Marcada ${esc(horaDe(t.hechaEn))}</span>`);
-  }
-  if (t.estado === 'PASADA') marcas.push(`<span class="marca">Pasada al ${esc(fechaCorta(t.pasadaA))}</span>`);
+/**
+ * Una tarea: el renglón cerrado (lo importante) y, adentro, la hoja con todos los datos y botones.
+ * Se despliega tocándola. mov: { subir, bajar } si se puede acomodar. soloVer: sin botones (resumen y buscador).
+ */
+function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta = '', clase = '' } = {}) {
+  const atrasada = esAtrasada(t), hecha = t.estado === 'HECHA', pasada = t.estado === 'PASADA';
+  // Pasado su día sin marcar: "No realizada" (el operario ya no la puede tocar; vos sí). Pedido 21/12/2026.
+  const noRealizada = t.estado === 'PENDIENTE' && t.fecha < hoy();
+  const enCurso = t.estado === 'PENDIENTE' && !!t.comenzadaEn;
+  const titulo = t.tipo === 'MANUAL' ? String(t.titulo || '').toUpperCase() : (t.nombre || t.direccion);
+  let sub = '';
+  if (t.tipo === 'MANUAL' && (t.nombre || t.direccion)) sub = t.nombre === t.direccion ? t.nombre : [t.nombre, t.direccion].filter(Boolean).join(' — ');
+  else if (t.nombre && t.direccion && t.direccion !== t.nombre) sub = t.direccion; // sin nombre, la dirección ya es el título
+  const cli = t.clienteTipo === 'CONSORCIO' ? 'Consorcio' : t.clienteTipo === 'SERVICIO' ? 'Servicio' : '';
+  const fotosT = fotosDeTarea(t), nFotos = (n) => (n === 1 ? '1&nbsp;foto' : n + '&nbsp;fotos');
+  const idsAviso = String(t.fotoAvisoId || '').split(',').filter(Boolean);
+  const dejaAviso = !!t.aviso && t.aviso !== 'NO';
+  const faltaCobro = hecha && t.seCobra && t.abono !== 'SI', faltaAviso = hecha && dejaAviso && t.avisoEntregado !== 'SI';
+  const faltaPlanilla = hecha && t.conPlanilla && !t.planillaUsada, sinPdf = t.planillaUsada && !t.planillaPdfId;
+  const mal = (x) => `<span class="mal-txt">${x}</span>`;
   // Tarea corrida de otro día (por el operario o por Darío).
   const desde = t.corridaDesde || (t.origenId && (estado.tareasMes.find((x) => x.id === t.origenId) || {}).fecha);
-  const corrida = desde && desde !== t.fecha
-    ? `<div class="corrida">↪️ Tarea del ${esc(fechaCorta(desde))} corrida al ${esc(fechaCorta(t.fecha))}</div>` : '';
-  // Planilla de control (la hace el operario en el celular; el PDF queda en el Drive).
-  if (t.planillaUsada && t.planillaPdfId) {
-    const link = `<a href="https://drive.google.com/file/d/${encodeURIComponent(t.planillaPdfId)}/view" target="_blank" rel="noopener">ver PDF</a>`;
-    marcas.push(t.conPlanilla ? `<span class="marca verde">✅ Planilla generada · ${link}</span>`
-      : `<span class="marca amarillo">⚠️ Planilla extra · ${link}</span>`);
-  } else if (t.planillaUsada) {
-    marcas.push('<span class="marca rojo">Planilla sin PDF</span>');
+  const corrida = !pasada && desde && desde !== t.fecha ? desde : '';
+  const ddmm = (f) => String(f || '').slice(8, 10) + '/' + String(f || '').slice(5, 7);
+
+  // Estado, en palabras.
+  let est = '';
+  if (t._guardando) est = 'Guardando…';
+  else if (hecha) est = `<span class="bien">Hecha${t.hechaEn ? ' a las ' + esc(horaDe(t.hechaEn)) : ''}</span>`;
+  else if (pasada) est = `Pasada al ${esc(ddmm(t.pasadaA))}`;
+  else if (t.estado === 'BORRADA') est = 'Borrada';
+  else if (noRealizada) est = mal('No realizada');
+  else if (atrasada) est = mal('Atrasada');
+
+  // Renglón cerrado: el estado primero y después qué es.
+  const linea = est ? [est] : [];
+  if (!hecha) linea.push(TIPOS[t.tipo]);
+  if (enCurso) linea.push('En curso desde ' + esc(horaDe(t.comenzadaEn)));
+  else if (!hecha) {
+    if (cli) linea.push(cli);
+    if (t.tipo === 'COBRAR' && t.seCobra) linea.push(`<b>${esc(plata(t.monto))}</b>`);
+    if (t.conPlanilla) linea.push('<b>Con planilla</b>');
+    if (corrida) linea.push('Era del ' + esc(ddmm(corrida)));
+  } else {
+    if (faltaCobro) linea.push(mal('No abonó'));
+    if (faltaAviso) linea.push(mal('Aviso no entregado'));
+    if (faltaPlanilla) linea.push(mal('Faltó la planilla'));
+    if (t.planillaUsada) linea.push('Planilla');
+    if (fotosT.length + idsAviso.length) linea.push(nFotos(fotosT.length + idsAviso.length));
+    if (t.observaciones) linea.push('Observación');
   }
 
-  const enCurso = t.estado === 'PENDIENTE' && !!t.comenzadaEn;
-  // Fotos que el operario (o vos) agregó a la tarea, con su descripción.
-  const fotosT = fotosDeTarea(t);
-  if (fotosT.length) marcas.push(marcaFotosTarea(t, fotosT));
-  // Mis trabajos = operarios: observación y fotos en TODAS las tareas, durante (fumigación y tanque: después de "Comencé") y después.
-  const mio = t.operarioId === DUENO && conDueno && !soloVer && !t._guardando;
-  const activa = t.estado === 'HECHA' || enCurso || (t.estado === 'PENDIENTE' && !llevaInicio(t) && t.fecha <= hoy());
-  const puedeFotos = mio && activa && fotosT.length < FOTOS_TAREA_MAX;
-  const botonObs = mio && activa ? `<button type="button" class="btn chico" data-acc="obs" data-id="${t.id}">📝 Observación</button>` : '';
+  // Adentro: los datos.
+  const datos = [];
+  if (corrida) datos.push(dato(ico.pasar, `Tarea del ${esc(fechaCorta(corrida))} corrida al ${esc(fechaCorta(t.fecha))}`));
+  if (pasada) {
+    // "Tarea del 16/12 pasada al 18/12" y, si la volvieron a pasar, dónde quedó al final.
+    const fin = t.destinoFinal;
+    let despues = '';
+    if (fin && fin.fecha !== t.pasadaA) {
+      despues = fin.estado === 'HECHA' ? ` · se hizo el ${ddmm(fin.fecha)}`
+        : fin.estado === 'BORRADA' ? ' · después se borró'
+          : ` · ahora está para el ${ddmm(fin.fecha)}${fin.fecha === hoy() ? ' (hoy)' : ''}`;
+    } else if (fin && fin.estado === 'HECHA') despues = ' · ya se hizo';
+    else if (fin && fin.estado === 'BORRADA') despues = ' · después se borró';
+    datos.push(dato(ico.pasar, `Tarea del ${esc(ddmm(t.fecha))} pasada al ${esc(ddmm(t.pasadaA))}${esc(despues)}`));
+  }
+  if (t.tipo === 'AVISO' && t.detalleAviso) datos.push(dato(ico.aviso, 'AVISO: ' + conWhatsapp(t.detalleAviso.toUpperCase())));
+  if (t.seCobra) {
+    const comp = t.comprobante === 'RECIBO' ? 'recibo' : 'factura', monto = esc(plata(t.monto));
+    datos.push(dato(ico.plata, !hecha ? `<strong>Cobrar ${monto}</strong>, ${comp}`
+      : faltaCobro ? `${mal('No abonó ' + monto)}, ${comp}${t.cobroConfirmado ? ', cobrado después' : ''}` : `Abonó ${monto}, ${comp}`));
+  }
+  if (dejaAviso) {
+    datos.push(dato(ico.aviso, hecha ? (faltaAviso ? mal('Aviso del mes que viene no entregado') : 'Aviso del mes que viene entregado')
+      : t.aviso === 'IMPRESO' ? 'Dejar aviso del mes que viene <strong>impreso</strong>'
+        : `Dejar aviso del mes que viene <strong>a mano</strong>${t.avisoProximo ? ': ' + esc(t.avisoProximo) : ''}`));
+  }
+  if (t.nota) datos.push(dato(ico.nota, conWhatsapp(t.nota.toUpperCase())));
+  if (t.observaciones) datos.push(dato(ico.lapiz, (t.operarioId === DUENO ? 'OBSERVACIÓN: ' : 'OBSERVACIONES DEL OPERARIO: ') + conWhatsapp(t.observaciones.toUpperCase())));
   // Lo de la vez pasada, como dato aparte: tanque (última observación) y fumigación con planilla (por depto).
   const prevTq = t.estado === 'PENDIENTE' && t.tipo === 'TANQUE' ? OBS_PREVIAS[t.id] : null;
   const prevPl = t.estado === 'PENDIENTE' && llevaPlanilla(t) && t.operarioId === DUENO ? planillaPrevia(t.id) : null;
   const nObsPl = prevPl && Array.isArray(prevPl.obs) ? prevPl.obs.length : 0;
-  const datosPrevios = (prevTq ? `<div class="dato-previo">🕘 <strong>Última observación (${esc(fechaCorta(prevTq.fecha))}):</strong> ${esc(prevTq.texto)}</div>` : '')
-    + (nObsPl ? `<button type="button" class="dato-previo boton" data-acc="obsprev" data-id="${t.id}">🕘 ${nObsPl === 1 ? '1 observación' : nObsPl + ' observaciones'} de la última fumigación (${esc(fechaCorta(prevPl.fecha))}) ›</button>` : '');
-  // Pasado su día sin marcar: "No realizada" (el operario ya no la puede tocar; vos sí). Pedido 21/12/2026.
-  const noRealizada = t.estado === 'PENDIENTE' && t.fecha < hoy();
-  const estadoTxt = t._guardando ? 'Guardando…' : noRealizada ? '✕ No realizada' : enCurso ? '▶ En curso desde ' + horaDe(t.comenzadaEn) : atrasada ? 'Atrasada' : ESTADOS[t.estado];
-  if (t.estado === 'HECHA' && t.comenzadaEn) marcas.push(`<span class="marca">Comenzó ${esc(horaDe(t.comenzadaEn))}</span>`);
-  // Botones (diseño 19/12): el principal grande a lo ancho; los demás chicos, con contorno, de a dos o tres por fila;
-  // borrar es solo el tachito rojo a la derecha.
-  const principal = [], secundarios = [], largos = [];
-  let avisoPlanilla = '', botonPlanilla = '', borrar = '';
-  const btnFoto = `<button type="button" class="btn chico" data-acc="fotos" data-id="${t.id}">📷 Foto</button>`;
-  const btnBorrar = `<button type="button" class="btn chico peligro tacho" data-acc="borrar" data-id="${t.id}" aria-label="Borrar" title="Borrar">🗑</button>`;
-  if (t.estado === 'PENDIENTE' && !t._guardando) {
-    // Mis trabajos: planilla de control, igual que los operarios en el celular (solo hoy o días pasados).
-    if (t.operarioId === DUENO && conDueno && llevaPlanilla(t) && t.fecha <= hoy()) {
-      const ep = estadoPlanilla(t);
-      const texto = ep.hecha ? '📋 Ver o cambiar la planilla'
-        : ep.empezada ? `📋 Seguir la planilla (${ep.marcados} de ${ep.total})`
-          : t.conPlanilla ? (t.comenzadaEn ? '📋 Hacer la planilla' : '📋 Armar la planilla para empezar') : '📋 Usar planilla';
-      if (t.conPlanilla && !ep.hecha && !ep.empezada && !t.comenzadaEn) avisoPlanilla = '<p class="falta-planilla">Esta tarea es con planilla: primero armala.</p>';
-      const b = `<button type="button" class="btn chico ${!ep.hecha && t.conPlanilla ? 'primario' : ''}" data-acc="planilla" data-id="${t.id}">${texto}</button>`;
-      if (!ep.hecha && t.conPlanilla) principal.push(b); else if (texto === '📋 Usar planilla') botonPlanilla = b; else largos.push(b);
+  if (prevTq) datos.push(dato(ico.antes, `<small>Última observación (${esc(fechaCorta(prevTq.fecha))})</small><br>${esc(prevTq.texto)}`));
+  if (nObsPl) datos.push(`<button type="button" class="dato" data-acc="obsprev" data-id="${t.id}">${ico.antes}<div>${nObsPl === 1 ? '1 observación' : nObsPl + ' observaciones'} de la última fumigación (${esc(fechaCorta(prevPl.fecha))})</div>${ico.abrir}</button>`);
+  // Aviso entregado: en mano o con fotos (un solo link: la carpeta del aviso con todas sus fotos).
+  if (hecha && t.tipo === 'AVISO') {
+    if (t.entregaAviso !== 'FOTO') datos.push(dato(ico.si, 'Aviso entregado en mano'));
+    else {
+      const url = t.fotosCarpetaId ? `https://drive.google.com/drive/folders/${encodeURIComponent(t.fotosCarpetaId)}`
+        : `https://drive.google.com/file/d/${encodeURIComponent(idsAviso[0] || '')}/view`;
+      datos.push(dato(ico.foto, `<strong>Aviso entregado, ${nFotos(idsAviso.length || 1)}</strong><div class="par">${enlace(url, idsAviso.length > 1 ? 'Ver fotos' : 'Ver foto')}${botonCompartir(t, false)}</div>`));
     }
-    // Fumigación y limpieza de tanque: primero "Comencé la tarea" (o empezar la planilla), después "Finalizar tarea". Igual que los operarios.
-    if (t.operarioId === DUENO && conDueno) {
-      const inicio = llevaInicio(t);
-      const faltaArmar = t.conPlanilla && llevaPlanilla(t) && !t.planillaUsada && !estadoPlanilla(t).empezada && !estadoPlanilla(t).hecha;
-      if (inicio && !t.comenzadaEn) {
-        if (t.fecha <= hoy() && !faltaArmar) principal.push(`<button type="button" class="btn primario chico" data-acc="comenzar" data-id="${t.id}">▶ Comencé la tarea</button>`);
-      } else {
-        principal.push(`<button type="button" class="btn verde chico" data-acc="completar" data-id="${t.id}">${inicio ? '🏁 Finalizar tarea' : t.tipo === 'COBRAR' ? '🏁 Tarea finalizada' : '✓ Completada'}</button>`);
+  }
+  // Fotos que el operario (o vos) agregó a la tarea, con su descripción a la vista.
+  if (fotosT.length) {
+    datos.push(dato(ico.foto, `<strong>${nFotos(fotosT.length)}</strong><ul>${fotosT.map((f) => `<li>${esc(String(f.desc || '').toUpperCase())}</li>`).join('')}</ul>${t.fotosTareaCarpetaId
+      ? `<div class="par">${enlace('https://drive.google.com/drive/folders/' + encodeURIComponent(t.fotosTareaCarpetaId), fotosT.length === 1 ? 'Ver foto' : 'Ver fotos')}${botonCompartir(t, true)}</div>` : ''}`));
+  }
+  // Planilla de control (la hace el operario en el celular; el PDF queda en el Drive).
+  if (t.planillaUsada && t.planillaPdfId) {
+    datos.push(dato(ico.planilla, `<strong>${t.conPlanilla ? 'Planilla generada' : 'Planilla extra'}</strong><div class="par">${enlace(`https://drive.google.com/file/d/${encodeURIComponent(t.planillaPdfId)}/view`, 'Ver planilla')}</div>`));
+  } else if (sinPdf) datos.push(dato(ico.planilla, mal('Planilla sin PDF')));
+  else if (faltaPlanilla) datos.push(dato(ico.planilla, mal('Faltó la planilla')));
+
+  // Botones. Mis trabajos = operarios: observación y fotos en TODAS las tareas, durante (fumigación y tanque: después de "Comencé") y después.
+  const mio = t.operarioId === DUENO && conDueno && !soloVer && !t._guardando;
+  const activa = hecha || enCurso || (t.estado === 'PENDIENTE' && !llevaInicio(t) && t.fecha <= hoy());
+  const boton = (acc, texto, cl = 'primario fuerte') => `<button type="button" class="btn ${cl}" data-acc="${acc}" data-id="${t.id}">${texto}</button>`;
+  const chico = (acc, icono, texto, cl = '') => `<button type="button" class="${cl}" data-acc="${acc}" data-id="${t.id}">${icono}${texto}</button>`;
+  const fuertes = [], chicos = [];
+  let avisoPlanilla = '', faltaArmar = false;
+  if (!soloVer && !t._guardando) {
+    if (mio && activa && fotosT.length < FOTOS_TAREA_MAX) chicos.push(chico('fotos', ico.foto, 'Foto'));
+    if (mio && activa) chicos.push(chico('obs', ico.lapiz, 'Observación'));
+    if (t.estado === 'PENDIENTE') {
+      if (mio) {
+        // Planilla de control, igual que los operarios en el celular (solo hoy o días pasados).
+        const lleva = llevaPlanilla(t), ep = lleva ? estadoPlanilla(t) : {};
+        faltaArmar = t.conPlanilla && lleva && !t.planillaUsada && !ep.empezada && !ep.hecha && !t.comenzadaEn;
+        if (lleva && t.fecha <= hoy()) {
+          if (ep.hecha) chicos.push(chico('planilla', ico.planilla, 'Ver o cambiar planilla'));
+          else if (ep.empezada) fuertes.push(boton('planilla', `Seguir la planilla (${ep.marcados} de ${ep.total})`));
+          else if (t.conPlanilla) {
+            if (faltaArmar) avisoPlanilla = '<p class="primero-planilla">Esta tarea es con planilla: primero armala.</p>';
+            fuertes.push(boton('planilla', t.comenzadaEn ? 'Hacer la planilla' : 'Armar la planilla para empezar'));
+          } else chicos.push(chico('planilla', ico.planilla, 'Usar planilla'));
+        }
+        // Fumigación y limpieza de tanque: primero "Comencé la tarea" (o empezar la planilla), después "Finalizar tarea".
+        const inicio = llevaInicio(t), cl = fuertes.length ? 'fuerte' : 'primario fuerte'; // un solo botón azul por tarea
+        if (inicio && !t.comenzadaEn) { if (t.fecha <= hoy() && !faltaArmar) fuertes.push(boton('comenzar', 'Comencé la tarea', cl)); }
+        else fuertes.push(boton('completar', inicio ? 'Finalizar tarea' : t.tipo === 'COBRAR' ? 'Tarea finalizada' : 'Tarea completada', cl));
       }
+      chicos.push(chico('editar', mio ? ico.ajustes : ico.lapiz, 'Editar'), chico('pasar', ico.pasar, 'Pasar'));
     }
-    if (puedeFotos) secundarios.push(btnFoto);
-    if (botonObs) secundarios.push(botonObs);
-    secundarios.push(`<button type="button" class="btn chico" data-acc="editar" data-id="${t.id}">✎ Editar</button>`);
-    secundarios.push(`<button type="button" class="btn chico" data-acc="pasar" data-id="${t.id}">→ Pasar</button>`);
-    borrar = btnBorrar;
-  } else if (['HECHA', 'PASADA'].includes(t.estado) && !t._guardando) {
-    if (puedeFotos) secundarios.push(btnFoto);
-    if (botonObs) secundarios.push(botonObs);
-    borrar = btnBorrar;
+    if (sinPdf) fuertes.push(boton('pdf', 'Generar el PDF de la planilla', 'fuerte'));
+    if (['PENDIENTE', 'HECHA', 'PASADA'].includes(t.estado)) chicos.push(chico('borrar', ico.borrar, 'Borrar', 'rojo'));
   }
-  // "Usar planilla" entra en la fila si hay lugar; si no, va sola arriba.
-  if (botonPlanilla) { if (secundarios.length < 3) secundarios.unshift(botonPlanilla); else largos.unshift(botonPlanilla); }
-  if (!soloVer && t.planillaUsada && !t.planillaPdfId && !t._guardando) {
-    largos.unshift(`<button type="button" class="btn chico" data-acc="pdf" data-id="${t.id}">📋 Generar el PDF de la planilla</button>`);
-  }
-  let acciones = '';
-  if (!soloVer && (principal.length || secundarios.length || largos.length || borrar)) {
-    const filas = largos.map((b) => `<div class="sec-fila" style="grid-template-columns:1fr">${b}</div>`);
-    const grupos = [];
-    if (secundarios.length <= 3) grupos.push(secundarios);
-    else for (let k = 0; k < secundarios.length; k += 2) grupos.push(secundarios.slice(k, k + 2));
-    grupos.forEach((g, k) => {
-      const ult = k === grupos.length - 1 && borrar;
-      if (!g.length && !ult) return;
-      filas.push(`<div class="sec-fila" style="grid-template-columns:${g.length ? `repeat(${g.length},1fr)` : ''}${ult ? ' auto' : ''}${!g.length ? ';justify-content:end' : ''}">${g.join('')}${ult ? borrar : ''}</div>`);
-    });
-    acciones = `<div class="acciones">${avisoPlanilla}${principal.join('')}${filas.length ? `<div class="sec">${filas.join('')}</div>` : ''}</div>`;
-  }
-  const botonesMover = mov ? `<div class="mover">
-      <button type="button" class="btn chico" data-mov="-1" data-id="${t.id}" ${mov.subir ? '' : 'disabled'} aria-label="Subir">⬆ Subir</button>
-      <button type="button" class="btn chico" data-mov="1" data-id="${t.id}" ${mov.bajar ? '' : 'disabled'} aria-label="Bajar">⬇ Bajar</button></div>` : '';
-  return `<article class="tarea ${t.estado} ${atrasada ? 'atrasada' : ''} ${t._guardando ? 'guardando' : ''}" data-tarjeta="${esc(t.id)}">
-    <div class="fila1"><span class="tipo t-${t.tipo}">${esc(TIPOS[t.tipo])}${cli}</span>
-      <span class="hora ${t.horario ? '' : t.rangoDesde ? 'rango' : 'sin'}">${esc(textoHora(t))}</span>
-      ${estadoTxt === 'Pendiente' ? '' : `<span class="estado ${atrasada || noRealizada ? 'atrasada' : enCurso ? 'encurso' : t.estado}">${esc(estadoTxt)}</span>`}</div>
-    ${corrida}${botonesMover}
-    <div class="titulo">${esc(titulo || '(sin cliente)')}</div>
-    ${sub.map((x) => `<div class="detalle">${esc(x)}</div>`).join('')}
-    ${notas.map((x) => `<div class="nota-t">${conWhatsapp(x)}</div>`).join('')}
-    ${datosPrevios}
-    ${marcas.length ? `<div class="marcas">${marcas.join('')}</div>` : ''}
-    ${listaFotosTarea(fotosT)}
-    ${acciones}
-  </article>`;
+  if (t.conPlanilla && !hecha && !faltaArmar && !t.planillaUsada) datos.push(dato(ico.planilla, 'Con planilla de control'));
+  const porFila = chicos.length === 4 ? 2 : 3, filas = [];
+  for (let k = 0; k < chicos.length; k += porFila) filas.push(`<div class="chicos">${chicos.slice(k, k + porFila).join('')}</div>`);
+  const mover = mov && !soloVer ? `<div class="par">
+      <button type="button" class="btn" data-mov="-1" data-id="${t.id}" ${mov.subir ? '' : 'disabled'}>${ico.subir}Subir</button>
+      <button type="button" class="btn" data-mov="1" data-id="${t.id}" ${mov.bajar ? '' : 'disabled'}>${ico.bajar}Bajar</button></div>` : '';
+  const hora = t.horario ? esc(t.horario) : t.rangoDesde ? `${esc(t.rangoDesde)}<small>a ${esc(t.rangoHasta)}</small>` : '<small>sin hora</small>';
+  const estLargo = hecha && t.comenzadaEn ? `${est} · Comenzó&nbsp;${esc(horaDe(t.comenzadaEn))}`
+    : enCurso ? [est, 'En curso desde las ' + esc(horaDe(t.comenzadaEn))].filter(Boolean).join(' · ') : est;
+  const dir = `<span class="dir">${esc(titulo || '(sin cliente)')}</span>`;
+  return `<article class="t ${t.estado} ${enCurso ? 'encurso' : ''} ${atrasada || noRealizada ? 'mal' : ''} ${t._guardando ? 'guardando' : ''} ${abierta === t.id ? 'abierta' : ''} ${clase}" data-tarjeta="${esc(t.id)}">
+    <div class="t-hora">${hora}</div><div class="t-riel"><i></i></div>
+    <div class="t-cuerpo">
+      <button type="button" class="t-fila" data-abrir="${esc(t.id)}" aria-expanded="false"><span>${dir}<span class="t-det">${linea.join('&nbsp;· ')}</span></span>${ico.abrir}</button>
+      <div class="hoja"><button type="button" class="hoja-cab" data-abrir="${esc(t.id)}" aria-expanded="true"><span>${dir}
+        <span class="t-det">${sub ? esc(sub) + '<br>' : ''}${[TIPOS[t.tipo], cli].filter(Boolean).join(' · ')}${estLargo ? '<br>' + estLargo : ''}</span></span>${ico.cerrar}</button>
+        ${datos.length ? `<div class="datos">${datos.join('')}</div>` : ''}
+        ${mover}${avisoPlanilla}${fuertes.join('')}${filas.join('')}</div>
+    </div></article>`;
 }
 
 // ---------- Fotos de la tarea (fumigación y limpieza de tanque) ----------
@@ -937,19 +1001,6 @@ const DESC_FOTO_MAX = 80;
 function fotosDeTarea(t) {
   try { const a = JSON.parse(t.fotosTarea || '[]'); return Array.isArray(a) ? a : []; } catch { return []; }
 }
-/** "📷 2 fotos · ver · 📤 Compartir": un solo link (la carpeta de la tarea). */
-function marcaFotosTarea(t, fotosT) {
-  const n = fotosT.length;
-  const ver = t.fotosTareaCarpetaId
-    ? ` · <a href="https://drive.google.com/drive/folders/${encodeURIComponent(t.fotosTareaCarpetaId)}" target="_blank" rel="noopener">ver</a>
-      · <button type="button" class="compartir-fotos" data-compartir-fotos="${esc(t.id)}" data-fotos-tarea="1">📤 Compartir</button>` : '';
-  return `<span class="marca azul">📷 ${n === 1 ? '1 foto' : n + ' fotos'}${ver}</span>`;
-}
-/** Las descripciones a la vista, para saber de qué es cada foto sin abrirla. */
-function listaFotosTarea(fotosT) {
-  return fotosT.length ? `<ul class="fotos-tarea">${fotosT.map((f) => `<li>📷 ${esc(String(f.desc || '').toUpperCase())}</li>`).join('')}</ul>` : '';
-}
-
 /** "📷 Agregar foto" en Mis trabajos: elegir (o sacar) fotos y escribir de qué es cada una. */
 /** Tanque: { tareaId: { fecha, texto } } con la última observación de ese cliente (lo manda el servidor con las tareas). */
 const OBS_PREVIAS = {};
@@ -958,18 +1009,18 @@ function notarPrevias(r) { if (r && r.obsPrevias) Object.assign(OBS_PREVIAS, r.o
 /** "📝 Agregar observación" en Mis trabajos (igual que los operarios). */
 async function observacionDueno(t) {
   const r = await dialogo({
-    titulo: '📝 Observación de la tarea',
+    titulo: 'Observación de la tarea',
     html: `<p>${esc(t.nombre || t.direccion || t.titulo || '')}</p><div class="campo">
       <textarea id="f-obs" maxlength="500" placeholder="Ej.: la tapa está rota, había cucarachas en la baulera…">${esc(t.observaciones || '')}</textarea></div>`,
     volver: true, alAbrir: ajustarTextos,
-    botones: [{ texto: '✓ Guardar', clase: 'primario', validar: (d) => ({ obs: $('#f-obs', d).value.trim().toUpperCase() }) }],
+    botones: [{ texto: 'Guardar', clase: 'primario', validar: (d) => ({ obs: $('#f-obs', d).value.trim().toUpperCase() }) }],
   });
   if (!r || r.obs === (t.observaciones || '')) return;
   // Al instante en la pantalla; se manda por detrás (si falla, se puede reintentar o deshacer).
   let real = null;
   await porDetras(t, [{ id: t.id, nueva: { ...t, observaciones: r.obs } }],
     async () => { real = await llamar('tareas.observacion', { id: t.id, texto: r.obs }); },
-    r.obs ? 'Observación guardada ✓' : 'Observación borrada', 'No se pudo guardar la observación');
+    r.obs ? 'Observación guardada' : 'Observación borrada', 'No se pudo guardar la observación');
   if (real && real.id) { tareaEnviada(t.id, real); redibujarListas(); }
 }
 
@@ -994,7 +1045,7 @@ async function agregarFotosDueno(t) {
     html: `<p>${esc(t.nombre || t.direccion || '')}</p><div class="campo">
       <input type="file" id="fotos-t" accept="image/*" multiple hidden>
       <div id="fotos-t-lista"></div>
-      <button type="button" class="btn" id="fotos-t-sumar">📷 Elegir o sacar fotos</button>
+      <button type="button" class="btn" id="fotos-t-sumar">Elegir o sacar fotos</button>
       <p class="ayuda">Hasta ${libres} ${libres === 1 ? 'foto' : 'fotos'}. Cada una lleva una descripción corta (obligatoria).</p></div>`,
     volver: true,
     alAbrir: (d) => {
@@ -1002,11 +1053,11 @@ async function agregarFotosDueno(t) {
       const dibujar = () => {
         const textos = $$('textarea[data-desc]', lista).map((x) => x.value);
         lista.innerHTML = elegidas.map((f, i) => `<div class="foto-con-desc">
-          <div class="foto-aviso" data-n="📷 Foto ${i + 1}"><img src="${f.url}" alt="Foto ${i + 1}" onerror="this.remove()">
-            <button type="button" class="quitar-foto" data-quitar="${i}" aria-label="Sacar foto ${i + 1}">✕</button></div>
+          <div class="foto-aviso" data-n="Foto ${i + 1}"><img src="${f.url}" alt="Foto ${i + 1}" onerror="this.remove()">
+            <button type="button" class="quitar-foto" data-quitar="${i}" aria-label="Sacar foto ${i + 1}">${ico.no}</button></div>
           <textarea data-desc="${i}" maxlength="${DESC_FOTO_MAX}" rows="2" placeholder="¿De qué es la foto? Ej.: CAÑO ROTO EN EL SÓTANO">${esc(textos[i] || f.desc || '')}</textarea></div>`).join('');
         sumar.hidden = elegidas.length >= libres;
-        sumar.textContent = elegidas.length ? '📷 Agregar otra' : '📷 Elegir o sacar fotos';
+        sumar.textContent = elegidas.length ? 'Agregar otra' : 'Elegir o sacar fotos';
         $$('textarea[data-desc]', lista).forEach((x) => x.addEventListener('input', () => {
           x.value = x.value.toUpperCase(); elegidas[Number(x.dataset.desc)].desc = x.value;
         }));
@@ -1054,7 +1105,7 @@ async function agregarFotosDueno(t) {
     const nueva = await llamar('tareas.fotos', { id: t.id, fotos });
     tareaEnviada(t.id, nueva);
     fotosBajadas.delete('T' + t.id);
-    aviso(fotos.length === 1 ? 'Foto guardada ✓' : `${fotos.length} fotos guardadas ✓`, 'ok');
+    aviso(fotos.length === 1 ? 'Foto guardada' : `${fotos.length} fotos guardadas`, 'ok');
   } catch (e) {
     aviso(e.message || 'No se pudieron guardar las fotos', 'error');
   } finally { cargando(false); }
@@ -1186,8 +1237,8 @@ async function elegirFechaPasar(t) {
     titulo: 'Pasar tarea: ¿mañana u otro día?',
     html: `<div class="campo oculto" id="otro-dia"><label for="f-pasar">Fecha nueva</label>
       <input type="date" id="f-pasar" min="${hoy()}" value="${sumarDias(manana, 1)}"></div>`,
+    volver: 'Cancelar',
     botones: [
-      { texto: 'Cancelar', valor: null },
       {
         texto: 'Otro día', validar: (d) => {
           const box = $('#otro-dia', d);
@@ -1212,7 +1263,7 @@ async function pedirObservaciones(t) {
     html: `<p>${esc(t.nombre || t.direccion || '')}</p><div class="campo"><label for="f-obs">Si no hay nada para contar, dejalo vacío y tocá Terminar.</label>
       <textarea id="f-obs" maxlength="500" placeholder="Ej.: la tapa está rota, había cucarachas en la baulera…"></textarea></div>`,
     volver: true, alAbrir: ajustarTextos,
-    botones: [{ texto: '✓ Terminar', clase: 'verde', validar: (d) => ({ obs: $('#f-obs', d).value.trim().toUpperCase() }) }],
+    botones: [{ texto: 'Terminar', clase: 'verde', validar: (d) => ({ obs: $('#f-obs', d).value.trim().toUpperCase() }) }],
   });
   return r ? r.obs : null;
 }
@@ -1230,7 +1281,7 @@ async function preguntarCompletar(t) {
       volver: true,
       botones: [
         ...(t.conPlanilla ? [] : [{ texto: 'Terminar sin planilla', valor: 'sin' }]),
-        { texto: ep.empezada ? '📋 Seguir la planilla' : '📋 Hacer planilla', valor: 'hacer', clase: 'primario' },
+        { texto: ep.empezada ? 'Seguir la planilla' : 'Hacer planilla', valor: 'hacer', clase: 'primario' },
       ],
     });
     if (!r) return null;
@@ -1258,15 +1309,15 @@ async function preguntarCompletar(t) {
         <label>Fotos del aviso entregado (sacalas o elegilas de la galería, hasta ${FOTOS_AVISO_MAX})</label>
         <input type="file" id="foto-aviso" accept="image/*" multiple hidden>
         <div class="fotos-aviso" id="fotos-aviso"></div>
-        <button type="button" class="btn" id="sumar-fotos">📷 Agregar fotos</button></div>`,
+        <button type="button" class="btn" id="sumar-fotos">Agregar fotos</button></div>`,
       alAbrir: (d) => {
         const input = $('#foto-aviso', d), lista = $('#fotos-aviso', d), sumar = $('#sumar-fotos', d);
         const dibujar = () => {
           // Las HEIC no se ven acá (se convierten al subir): queda un cuadro con "📷 Foto N".
-          lista.innerHTML = elegidas.map((f, i) => `<div class="foto-aviso" data-n="📷 Foto ${i + 1}"><img src="${f.url}" alt="Foto ${i + 1}" onerror="this.remove()">
-            <button type="button" class="quitar-foto" data-quitar="${i}" aria-label="Sacar foto ${i + 1}">✕</button></div>`).join('');
+          lista.innerHTML = elegidas.map((f, i) => `<div class="foto-aviso" data-n="Foto ${i + 1}"><img src="${f.url}" alt="Foto ${i + 1}" onerror="this.remove()">
+            <button type="button" class="quitar-foto" data-quitar="${i}" aria-label="Sacar foto ${i + 1}">${ico.no}</button></div>`).join('');
           sumar.hidden = elegidas.length >= FOTOS_AVISO_MAX;
-          sumar.textContent = elegidas.length ? '📷 Agregar otra' : '📷 Agregar fotos';
+          sumar.textContent = elegidas.length ? 'Agregar otra' : 'Agregar fotos';
         };
         sumar.addEventListener('click', () => input.click());
         input.addEventListener('change', () => {
@@ -1286,8 +1337,8 @@ async function preguntarCompletar(t) {
         });
         dibujar();
       },
+      volver: true,
       botones: [
-        { texto: 'Cancelar', valor: null },
         { texto: 'Entregado en mano', valor: { entregaAviso: 'MANO' } },
         {
           texto: 'Subir fotos', clase: 'verde', validar: () => {
@@ -1326,16 +1377,6 @@ async function preguntarCompletar(t) {
 }
 
 const FOTOS_AVISO_MAX = 5; // el servidor no acepta más
-
-/** "Aviso entregado · ver fotos · 📤 Compartir": un solo link (la carpeta del aviso con todas sus fotos). */
-function marcaFotosAviso(t) {
-  const ids = String(t.fotoAvisoId || '').split(',').filter(Boolean);
-  const link = t.fotosCarpetaId ? `https://drive.google.com/drive/folders/${encodeURIComponent(t.fotosCarpetaId)}`
-    : `https://drive.google.com/file/d/${encodeURIComponent(ids[0] || '')}/view`;
-  const texto = ids.length > 1 ? `ver las ${ids.length} fotos` : 'ver foto';
-  return `<span class="marca verde">Aviso entregado · <a href="${link}" target="_blank" rel="noopener">${texto}</a>
-    · <button type="button" class="compartir-fotos" data-compartir-fotos="${esc(t.id)}">📤 Compartir</button></span>`;
-}
 
 /** Comparte las fotos del aviso (WhatsApp u otra app) como fotos, todas juntas. */
 // Las fotos se bajan antes (cuando el aviso aparece en pantalla), así "Compartir" abre al toque.
@@ -1386,7 +1427,7 @@ async function compartirFotosAviso(id, deTarea = false) {
     if (!yaEstaban) {
       const ok = await dialogo({
         titulo: archivos.length > 1 ? `${archivos.length} fotos listas` : 'Foto lista',
-        botones: [{ texto: 'Cancelar', valor: false }, { texto: '📤 Compartir', valor: true, clase: 'verde' }],
+        botones: [{ texto: 'Cancelar', valor: false }, { texto: 'Compartir', valor: true, clase: 'verde' }],
       });
       if (!ok) return;
     }
@@ -1465,6 +1506,7 @@ function datosMis() { return { operarioId: DUENO, desde: sumarDias(hoy(), -60), 
 
 async function vistaMisTrabajos() {
   const c = $('#contenido');
+  cabecera(esc(diaCorto(estado.misDia || hoy())));
   const turno = ++estado.turno;
   const datos = datosMis();
   const saltar = saltarMemoria();
@@ -1506,11 +1548,9 @@ function dibujarMisTrabajos(c, tareas) {
   if (!dias.includes(estado.misDia)) estado.misDia = h;
   const dia = estado.misDia;
   const cuantas = (f) => pend.filter((t) => t.fecha === f).length;
-  let html = '<h2 class="dia">Mis trabajos</h2><div class="dias" id="mis-dias">' + dias.map((f) => {
-    const nombre = f === h ? 'Hoy' : f === manana ? 'Mañana' : fechaLinda(f).split(' ').slice(0, 2).join(' ');
-    const n = cuantas(f);
-    return `<button type="button" class="dia-btn ${f === dia ? 'activo' : ''}" data-dia="${f}">${esc(nombre)}
-      <small>${n ? n + (n === 1 ? ' tarea' : ' tareas') : 'sin tareas'}</small></button>`;
+  let html = '<div class="tabs" id="mis-dias">' + dias.map((f) => {
+    const nombre = f === h ? 'Hoy' : f === manana ? 'Mañana' : diaCorto(f), n = cuantas(f);
+    return `<button type="button" class="${f === dia ? 'activo' : ''}" data-dia="${f}">${esc(nombre)}${f > h && n ? ` (${n})` : ''}</button>`;
   }).join('') + '</div>';
   // Las del día elegido: pendientes y, abajo, las hechas de ese día (en verde).
   const delDia = estado.misTareas.filter((t) => t.fecha === dia && (t.estado === 'PENDIENTE' || t.estado === 'HECHA'));
@@ -1518,30 +1558,32 @@ function dibujarMisTrabajos(c, tareas) {
   const pendDia = ordenDelDia(delDia.filter((t) => t.estado === 'PENDIENTE'));
   const hechasDia = delDia.filter((t) => t.estado === 'HECHA').sort(porHorario);
   const mueve = pendDia.length > 1 && pendDia.some((t) => !t.horario);
-  html += `<h3 class="grupo">${esc(fechaLinda(dia))}</h3>`;
-  if (mueve) html += `<p class="ayuda-orden">ⓘ Las tareas sin horario${pendDia.some((t) => t.rangoDesde) ? ' o con rango horario' : ''} las podés subir o bajar.</p>`;
-  html += pendDia.length || hechasDia.length
-    ? pendDia.map((t, i) => tarjetaTarea(t, { mov: mueve && !t.horario ? { subir: i > 0, bajar: i < pendDia.length - 1 } : null })).join('')
-      + hechasDia.map((t) => tarjetaTarea(t)).join('')
-    : '<p class="vacio">No tenés tareas este día. Tocá "+ Tarea" para agregar una.</p>';
+  cabecera(esc(diaCorto(dia)));
+  html = `<div class="cab-sub">Mis trabajos, ${delDia.length ? delDia.length + (delDia.length === 1 ? ' tarea' : ' tareas') : 'sin tareas'}</div>` + html;
+  // Desplegada: la que tocaste; si no tocaste ninguna, la que está en curso o la primera que falta (solo hoy). Igual que los operarios.
+  let abierta = estado.abiertas.mis;
+  if (abierta && ![...delDia, ...atrasadas].some((t) => t.id === abierta)) abierta = undefined;
+  if (abierta === undefined && dia === h && pendDia.length) abierta = (pendDia.find((t) => t.comenzadaEn) || pendDia[0]).id;
+  if (!delDia.length) html += '<p class="vacio">No tenés tareas este día. Tocá + para agregar una.</p>';
+  if (pendDia.length) html += `<div class="ruta">${pendDia.map((t, i) => tarjetaTarea(t, { abierta, mov: mueve && !t.horario ? { subir: i > 0, bajar: i < pendDia.length - 1 } : null })).join('')}</div>`;
+  if (hechasDia.length) html += `<h3 class="grupo">Hechas</h3><div class="ruta">${hechasDia.map((t) => tarjetaTarea(t, { abierta })).join('')}</div>`;
   // Abajo: solo las que quedaron pendientes de días anteriores.
   if (atrasadas.length) {
-    html += '<h3 class="grupo atrasadas">Pendientes de días anteriores</h3>';
-    let ultima = '';
-    atrasadas.forEach((t) => {
-      if (t.fecha !== ultima) { html += `<div class="sub-fecha">${esc(fechaLinda(t.fecha))}</div>`; ultima = t.fecha; }
-      html += tarjetaTarea(t);
+    html += '<h2 class="sub atrasadas">Pendientes de días anteriores</h2>';
+    [...new Set(atrasadas.map((t) => t.fecha))].forEach((f) => {
+      html += `<div class="sub-fecha">${esc(fechaLinda(f))}</div><div class="ruta">${atrasadas.filter((t) => t.fecha === f).map((t) => tarjetaTarea(t, { abierta })).join('')}</div>`;
     });
   }
   c.innerHTML = html;
   estado.redibujarMis = () => dibujarMisTrabajos(c, tareas);
   $$('button[data-mov]', c).forEach((b) => b.onclick = () => moverTarea(b.dataset.id, Number(b.dataset.mov), 'mis'));
-  $$('#mis-dias .dia-btn', c).forEach((b) => b.onclick = () => {
-    estado.misDia = b.dataset.dia;
+  conectarAbrir(c, 'mis');
+  $$('#mis-dias button', c).forEach((b) => b.onclick = () => {
+    estado.misDia = b.dataset.dia; estado.abiertas.mis = undefined;
     dibujarMisTrabajos(c, tareas);
   });
   const activo = $('#mis-dias .activo', c);
-  if (activo) activo.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (activo && dia > manana) activo.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   conectarAcciones(c, vistaMisTrabajos);
 }
 
@@ -1662,6 +1704,7 @@ let tanda = [];
 async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) {
   const c = $('#contenido');
   c.dataset.vista = 'form';
+  cabecera(id ? 'Editar tarea' : 'Nueva tarea', { antes: `<button type="button" class="btn-icono" onclick="history.back()" aria-label="Volver">${ico.no}</button>` });
   ++estado.turno;
   if (!seguir || id) tanda = [];
   window.scrollTo(0, 0);
@@ -1696,9 +1739,9 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     return m ? [`${m[3]}-${m[2]}-${m[1]}`, m[4]] : ['', ''];
   })();
 
-  c.innerHTML = `<h2 class="dia">${t ? 'Editar tarea' : 'Nueva tarea'}</h2>
-  <div id="tanda"></div>
-  <form id="form-tarea" class="panel" novalidate>
+  cabecera(t ? 'Editar tarea' : 'Nueva tarea', { antes: `<button type="button" class="btn-icono" id="f-cancelar" title="Cancelar" aria-label="Cancelar">${ico.no}</button>` });
+  c.innerHTML = `<div id="tanda"></div>
+  <form id="form-tarea" class="formu" novalidate>
     <div class="fila-2">
       <div class="campo"><label for="f-op">Para</label>
         <select id="f-op" required ${tanda.length ? 'disabled' : ''}><option value="">Elegí…</option>${opciones.map((o) =>
@@ -1706,14 +1749,14 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
       <div class="campo"><label for="f-fecha">Día</label>
         <input type="date" id="f-fecha" min="${hoy()}" value="${esc(v.fecha)}" required ${tanda.length ? 'disabled' : ''}></div>
     </div>
-    <div class="campo"><span class="etiqueta">Tipo de tarea</span><div class="segmentos" id="f-tipo">
+    <div class="campo"><span class="etiqueta">Tipo de tarea</span><div class="segmentos sueltos" id="f-tipo">
       ${Object.entries(TIPOS).map(([k, n]) => `<label><input type="radio" name="tipo" value="${k}" ${v.tipo === k ? 'checked' : ''}>${n}</label>`).join('')}
     </div></div>
-    <div class="campo" data-solo="MANUAL"><span class="etiqueta">¿Qué trabajo es?</span><div class="segmentos" id="f-que">
+    <div class="campo" data-solo="MANUAL"><span class="etiqueta">¿Qué trabajo es?</span><div class="segmentos sueltos" id="f-que">
       <label><input type="radio" name="manualQue" value="FUMIGACION">Fumigación</label>
       <label><input type="radio" name="manualQue" value="TANQUE">Limpieza de tanque</label>
       <label><input type="radio" name="manualQue" value="OTRA" ${base && base.tipo === 'MANUAL' ? 'checked' : ''}>Otra cosa</label></div>
-      <div class="ayuda" id="que-falta" style="color:var(--rojo);font-weight:600"></div></div>
+      <div class="falta" id="que-falta"></div></div>
     <div class="campo" data-solo="MANUAL"><label for="f-titulo">¿Qué hay que hacer?</label>
       <input type="text" id="f-titulo" maxlength="120" placeholder="Ej.: Comprar veneno en el depósito" value="${esc(v.titulo)}"></div>
     <div class="campo"><label for="f-buscar">Cliente <span class="ayuda" data-solo="MANUAL">(opcional)</span></label>
@@ -1729,15 +1772,15 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
       <div id="hora-rango" class="hora-caja ${modoHora0 === 'RANGO' ? '' : 'oculto'}">
         <div class="rango-fila"><span>Desde</span>${campoHora('f-desde', v.rangoDesde || '')}</div>
         <div class="rango-fila"><span>Hasta</span>${campoHora('f-hasta', v.rangoHasta || '')}</div></div>
-      <div class="ayuda" id="hora-falta" style="color:var(--rojo);font-weight:600"></div></div>
+      <div class="falta" id="hora-falta"></div></div>
     <div class="campo" data-solo="FUMIGACION"><span class="etiqueta">¿Va con planilla de control?</span><div class="segmentos">
       <label><input type="radio" name="planilla" value="NO" ${base && !v.conPlanilla ? 'checked' : ''}>No</label>
       <label><input type="radio" name="planilla" value="SI" ${base && v.conPlanilla ? 'checked' : ''}>Sí, con planilla</label></div>
-      <div class="ayuda" id="planilla-falta" style="color:var(--rojo);font-weight:600"></div></div>
+      <div class="falta" id="planilla-falta"></div></div>
     <div class="campo" data-no="AVISO"><span class="etiqueta">¿Se cobra?</span><div class="segmentos">
       <label><input type="radio" name="cobra" value="NO" ${base && !v.seCobra ? 'checked' : ''}>No se cobra</label>
       <label><input type="radio" name="cobra" value="SI" ${base && v.seCobra ? 'checked' : ''}>Sí, se cobra</label></div>
-      <div class="ayuda" id="cobra-falta" style="color:var(--rojo);font-weight:600"></div></div>
+      <div class="falta" id="cobra-falta"></div></div>
     <div id="cobro-box" class="fila-2">
       <div class="campo"><label for="f-monto">Monto ($)</label>
         <input type="number" id="f-monto" min="0" step="1" inputmode="numeric" value="${v.monto != null ? esc(v.monto) : ''}"></div>
@@ -1758,11 +1801,10 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     </div>
     <div class="campo"><label for="f-nota">Nota (opcional)</label>
       <textarea id="f-nota" maxlength="500">${esc(v.nota)}</textarea>
-      <p class="ayuda oculto" id="f-nota-guardada">📌 Es la nota guardada de este cliente: podés cambiarla o borrarla (si la borrás, se olvida).</p></div>
+      <p class="ayuda oculto" id="f-nota-guardada">Es la nota guardada de este cliente: podés cambiarla o borrarla (si la borrás, se olvida).</p></div>
     <div class="dato-previo oculto" id="f-obs-prev"></div>
-    <div class="botonera">
-      <button type="button" class="btn" id="f-cancelar">Cancelar</button>
-      ${t ? '' : '<button type="button" class="btn" id="f-agregar">+ Agregar otra</button>'}
+    <div class="barra-guardar">
+      ${t ? '' : '<button type="button" class="btn" id="f-agregar">Agregar otra</button>'}
       <button type="submit" class="btn primario" id="btn-guardar">${t ? 'Guardar cambios' : 'Guardar tarea'}</button>
     </div>
   </form>`;
@@ -1797,7 +1839,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
           <option value="MANUAL" ${v.clienteTipo === 'MANUAL' ? 'selected' : ''}>Otro</option>
           <option value="CONSORCIO" ${v.clienteTipo === 'CONSORCIO' ? 'selected' : ''}>Consorcio</option>
           <option value="SERVICIO" ${v.clienteTipo === 'SERVICIO' ? 'selected' : ''}>Servicio</option></select></div>
-        <button type="button" class="btn chico btn-cambio" id="cli-buscar">🔍 Mejor buscarlo en la lista de clientes</button>`;
+        <button type="button" class="btn chico btn-cambio" id="cli-buscar">Mejor buscarlo en la lista de clientes</button>`;
       $('#cli-buscar').onclick = () => { manual = false; dibujarCliente(); actualizar(); };
       // Al salir del campo se ve cómo queda escrito (mayúscula y "N°").
       $('#f-direccion').onblur = (e) => { e.target.value = formaDireccion(e.target.value); };
@@ -1808,21 +1850,21 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     box.innerHTML = `<div class="buscador"><input type="text" id="f-buscar" autocomplete="off"
         placeholder="Escribí calle, número o nombre…" aria-label="Buscar cliente">
       <div class="sugerencias oculto" id="sug"></div></div>
-      <button type="button" class="btn chico btn-cambio" id="cli-manual">✍️ No está en la lista: cargarlo a mano</button>
-      <button type="button" class="btn chico btn-cambio" id="cli-refrescar">🔄 Actualizar clientes (si recién lo agregaste a la hoja)</button>`;
+      <button type="button" class="btn chico btn-cambio" id="cli-manual">No está en la lista: cargarlo a mano</button>
+      <button type="button" class="btn chico btn-cambio" id="cli-refrescar">Actualizar clientes (si recién lo agregaste a la hoja)</button>`;
     const inp = $('#f-buscar'), sug = $('#sug');
     $('#cli-refrescar').onclick = async (e) => {
-      const b = e.currentTarget; b.disabled = true; b.textContent = '⏳ Leyendo la hoja de clientes (unos 30 segundos)…';
+      const b = e.currentTarget; b.disabled = true; b.textContent = 'Leyendo la hoja de clientes (unos 30 segundos)…';
       try {
         const antes = estado.clientes.length;
         const r = await llamar('clientes.refrescar', { soloSiCambio: true });
         await asegurarClientes(); // por si la lectura automática ya los trajo y esta pantalla tenía la lista vieja
-        if (r && r.actualizado === false && estado.clientes.length === antes) { aviso('La hoja de clientes no cambió: ya estaba al día ✓', 'ok'); return; }
+        if (r && r.actualizado === false && estado.clientes.length === antes) { aviso('La hoja de clientes no cambió: ya estaba al día', 'ok'); return; }
         const nuevos = estado.clientes.length - antes;
-        aviso(nuevos > 0 ? `Clientes actualizados ✓ (${nuevos} nuevo${nuevos > 1 ? 's' : ''})` : 'Clientes actualizados ✓', 'ok');
+        aviso(nuevos > 0 ? `Clientes actualizados (${nuevos} nuevo${nuevos > 1 ? 's' : ''})` : 'Clientes actualizados', 'ok');
         if (inp.value.trim()) inp.oninput();
       } catch (err) { aviso(err.message, 'error'); } finally {
-      b.disabled = false; b.textContent = '🔄 Actualizar clientes (si recién lo agregaste a la hoja)'; }
+      b.disabled = false; b.textContent = 'Actualizar clientes (si recién lo agregaste a la hoja)'; }
     };
     let lista = [];
     const elegir = (cl) => {
@@ -1846,7 +1888,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
       lista.forEach((cl, i) => {
         if (cl.tipo !== sec) { sec = cl.tipo; html += `<div class="sec">${sec === 'CONSORCIO' ? 'Consorcios' : sec === 'SERVICIO' ? 'Servicios' : 'Otros'}</div>`; }
         html += `<button type="button" data-i="${i}"><strong>${esc(cl.nombre)}</strong>${cl.direccion !== cl.nombre ? ' — ' + esc(cl.direccion) : ''}
-          <br><small>${cl.importe != null ? esc(plata(cl.importe)) : 'sin importe'}${cl.recibo ? ' · RECIBO' : ''}${cl.propio ? ' · cargado a mano' : ''}</small>${cl.propio ? `<span class="quitar-cli" data-quitar="${i}" title="Quitar de la lista">✕ quitar</span>` : ''}</button>`;
+          <br><small>${cl.importe != null ? esc(plata(cl.importe)) : 'sin importe'}${cl.recibo ? ' · RECIBO' : ''}${cl.propio ? ' · cargado a mano' : ''}</small>${cl.propio ? `<span class="quitar-cli" data-quitar="${i}" title="Quitar de la lista">Quitar</span>` : ''}</button>`;
       });
       sug.innerHTML = html; sug.classList.remove('oculto');
     };
@@ -1936,7 +1978,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     try {
       const o = await llamar('obs.ultima', { clienteId: clave, tipo: 'TANQUE' });
       if (obsPedida !== clave) return;
-      box.innerHTML = o ? `🕘 <strong>Última observación de la limpieza anterior (${esc(fechaCorta(o.fecha))}):</strong> ${esc(o.texto)}` : '';
+      box.innerHTML = o ? `<strong>Última observación de la limpieza anterior (${esc(fechaCorta(o.fecha))}):</strong> ${esc(o.texto)}` : '';
       box.classList.toggle('oculto', !o);
     } catch { box.classList.add('oculto'); }
   }
@@ -2006,12 +2048,12 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
   function dibujarTanda() {
     const box = $('#tanda');
     if (!tanda.length) { box.innerHTML = ''; return; }
-    box.innerHTML = `<div class="panel tanda">
+    box.innerHTML = `<div class="tanda">
       <div class="tanda-tit">Ya cargadas en esta tanda (${tanda.length}) · ${esc(nombreOperario(tanda[0].operarioId))} · ${esc(fechaLinda(tanda[0].fecha))}</div>
       ${tanda.map((d, i) => `<div class="tanda-item"><div><strong>${esc(TIPOS[d.tipo])}</strong>${d.horario || d.rangoDesde ? ' · ' + esc(textoHora(d)) : ''}
         <br><small>${esc(d.titulo || d.nombre || d.direccion)}${d.seCobra ? ' · cobrar ' + esc(plata(d.monto)) : ''}</small></div>
-        <button type="button" class="btn chico" data-corregir="${i}">✎ Corregir</button>
-        <button type="button" class="btn chico peligro" data-sacar="${i}" aria-label="Sacar de la tanda">✕</button></div>`).join('')}
+        <button type="button" class="btn chico" data-corregir="${i}">Corregir</button>
+        <button type="button" class="btn chico peligro" data-sacar="${i}" aria-label="Sacar de la tanda">${ico.no}</button></div>`).join('')}
       <p class="ayuda">Completá la siguiente abajo, o tocá "Guardar" para cargar todas juntas.</p></div>`;
     $$('[data-sacar]', box).forEach((b) => b.onclick = () => {
       tanda.splice(Number(b.dataset.sacar), 1);
@@ -2173,6 +2215,7 @@ async function vistaOperarios() {
   const turno = ++estado.turno;
   const saltar = saltarMemoria();
   const sesPrevias = memoria('sesiones.listar');
+  cabecera('Operarios');
   // La última versión publicada de la app de operarios (para "Al día" / "Desactualizada").
   if (!infoUltima) traerUltimaVersionOperarios().then((u) => { if (u && turno === estado.turno) { infoUltima = u; dibujarOperarios(c, memoria('sesiones.listar') || []); } });
   // Al instante con lo que ya se sabe; inicio y sesiones se piden a la vez por detrás.
@@ -2201,34 +2244,34 @@ function velocidadTexto() {
 function dibujarOperarios(c, sesiones) {
   c.dataset.vista = 'operarios';
   const yo = sesionGuardada() || {};
+  cabecera('Operarios');
   let html = '';
   estado.solicitudes.forEach((s) => {
     const op = estado.operarios.find((o) => o.id === s.operarioId);
-    html += `<div class="solicitud"><strong>Nuevo celular (${esc(s.modelo)}) quiere entrar como ${esc(s.operarioNombre)}</strong>
-      <div class="ayuda" style="color:inherit">Pedido: ${esc(fechaCorta(s.solicitadoEn.substring(0, 10)))} ${esc(horaDe(s.solicitadoEn))}
+    html += `<div class="caja solicitud"><strong>Nuevo celular (${esc(s.modelo)}) quiere entrar como ${esc(s.operarioNombre)}</strong>
+      <div class="ayuda">Pedido: ${esc(fechaCorta(s.solicitadoEn.substring(0, 10)))} ${esc(horaDe(s.solicitadoEn))}
       ${op && op.dispositivoEstado === 'AUTORIZADO' ? ' · Si lo autorizás, se desactiva el celular anterior (' + esc(op.modelo) + ').' : ''}</div>
-      <div class="acciones"><button type="button" class="btn verde" data-sol="${esc(s.id)}" data-ok="1">Autorizar</button>
-      <button type="button" class="btn peligro" data-sol="${esc(s.id)}" data-ok="0">Rechazar</button></div></div>`;
+      <div class="par"><button type="button" class="btn" data-sol="${esc(s.id)}" data-ok="0">Rechazar</button>
+      <button type="button" class="btn primario" data-sol="${esc(s.id)}" data-ok="1">Autorizar</button></div></div>`;
   });
-  html += '<h2 class="dia">Operarios</h2><div class="grilla-op">';
-  estado.operarios.forEach((o) => {
+  html += '<div class="caja">' + estado.operarios.map((o) => {
     const est = { AUTORIZADO: 'Celular autorizado', SIN_CELULAR: 'Sin celular todavía', DESACTIVADO: 'Celular desactivado', PENDIENTE: 'Esperando autorización' }[o.dispositivoEstado] || o.dispositivoEstado;
-    html += `<div class="op ${o.habilitado ? '' : 'inhabilitado'}"><h3>${esc(o.nombre)}${o.habilitado ? '' : ' (inhabilitado)'}</h3>
-      <div class="dato">Celular: ${esc(o.modelo || '—')} · ${esc(est)}</div>
-      <div class="dato">Última sincronización: ${o.ultimaSync ? esc(fechaCorta(o.ultimaSync.substring(0, 10)) + ' ' + horaDe(o.ultimaSync)) : '—'}</div>
-      ${o.dispositivoEstado === 'AUTORIZADO' ? `<div class="dato version-op">${lineaVersionOperario(o)}</div>` : ''}
-      <div class="acciones" style="display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.6rem">
-        <button type="button" class="btn chico" data-ren="${esc(o.id)}">Editar nombre</button>
-        <button type="button" class="btn chico ${o.habilitado ? 'peligro' : 'verde'}" data-hab="${esc(o.id)}">${o.habilitado ? 'Inhabilitar' : 'Habilitar'}</button>
-      </div></div>`;
-  });
-  html += '</div><button type="button" class="btn primario" id="op-nuevo" style="margin-top:.8rem">➕ Agregar operario</button>';
-  html += `<h2 class="dia">Equipos con tu sesión abierta</h2><div class="panel">${sesiones.map((s) =>
-    `<div style="display:flex;align-items:center;gap:.5rem;padding:.4rem 0;border-bottom:1px solid var(--borde)">
-      <div style="flex:1"><strong>${esc(s.equipo)}</strong>${s.id === yo.sesionId ? ' (este equipo)' : ''}${s.esCasa ? ' · PC de casa' : ''}
-      <br><small class="ayuda">Último uso: ${esc(fechaCorta(s.ultimoUso.substring(0, 10)) + ' ' + horaDe(s.ultimoUso))}</small></div>
-      <button type="button" class="btn chico peligro" data-ses="${esc(s.id)}">${s.id === yo.sesionId ? 'Salir' : 'Cerrar sesión'}</button></div>`).join('') || '<p class="vacio">—</p>'}
-    <label class="check" style="margin-top:.6rem"><input type="checkbox" id="es-casa" ${yo.esCasa ? 'checked' : ''}> Este equipo es la PC de casa (ahí aparecen los pedidos para el Excel)</label>
+    const dia = o.ultimaSync ? o.ultimaSync.substring(0, 10) : '';
+    const sync = dia ? `Sincronizó ${dia === hoy() ? 'hoy' : dia === sumarDias(hoy(), -1) ? 'ayer' : 'el ' + esc(fechaCorta(dia))} ${esc(horaDe(o.ultimaSync))}` : 'Todavía no sincronizó';
+    const autorizado = o.dispositivoEstado === 'AUTORIZADO';
+    const alDia = autorizado ? versionCorta(o) : '';
+    return `<details class="op ${o.habilitado ? '' : 'inhabilitado'}"><summary><span class="letra">${esc(o.nombre.charAt(0).toUpperCase())}</span>
+      <div><strong>${esc(o.nombre)}${o.habilitado ? '' : ' (inhabilitado)'}</strong>${autorizado ? sync : esc(est)}${alDia ? '<br>' + alDia : ''}</div>${ico.abrir}</summary>
+      <div class="op-mas">Celular: ${esc(o.modelo || '—')} · ${esc(est)}${autorizado ? '' : '<br>' + sync}
+        ${autorizado ? `<br>${lineaVersionOperario(o)}` : ''}
+        <div class="par"><button type="button" class="btn" data-ren="${esc(o.id)}">Editar nombre</button>
+        <button type="button" class="btn ${o.habilitado ? 'peligro' : ''}" data-hab="${esc(o.id)}">${o.habilitado ? 'Inhabilitar' : 'Habilitar'}</button></div></div></details>`;
+  }).join('') + '</div><div class="agregar"><button type="button" class="btn" id="op-nuevo">Agregar operario</button></div>';
+  html += `<h2 class="sub">Equipos con tu sesión abierta</h2><div class="caja">${sesiones.map((s) =>
+    `<div class="ses"><div><strong>${esc(s.equipo)}</strong>${s.id === yo.sesionId ? ' (este equipo)' : ''}${s.esCasa ? ' · PC de casa' : ''}
+      <br><small>Último uso: ${esc(fechaCorta(s.ultimoUso.substring(0, 10)) + ' ' + horaDe(s.ultimoUso))}</small></div>
+      <button type="button" class="btn chico peligro" data-ses="${esc(s.id)}">${s.id === yo.sesionId ? 'Salir' : 'Cerrar sesión'}</button></div>`).join('') || '<p class="vacio">—</p>'}</div>
+    <div class="margen"><label class="check" style="margin-top:.6rem"><input type="checkbox" id="es-casa" ${yo.esCasa ? 'checked' : ''}> Este equipo es la PC de casa (ahí aparecen los pedidos para el Excel)</label>
     <p class="ayuda">Versión de la app: publicada el ${esc(CONFIG.version)}${velocidadTexto()}</p></div>`;
   c.innerHTML = html;
 
@@ -2241,7 +2284,7 @@ function dibujarOperarios(c, sesiones) {
   // Operario nuevo (si sumás personal): después entra desde su celular eligiendo su nombre y lo autorizás acá.
   $('#op-nuevo', c).onclick = async () => {
     const nombre = await dialogo({
-      titulo: '➕ Agregar operario',
+      titulo: 'Agregar operario',
       html: `<input type="text" id="op-nombre" maxlength="40" placeholder="Nombre (como lo van a ver)" aria-label="Nombre del operario nuevo">
         <p class="ayuda">Después, en su celular, instala la app, elige su nombre y vos lo autorizás acá.</p>`,
       volver: true,
@@ -2255,7 +2298,7 @@ function dibujarOperarios(c, sesiones) {
       }],
     });
     if (!nombre) return;
-    ejecutar(() => llamar('operarios.crear', { nombre }), `${nombre} agregado ✓`, vistaOperarios);
+    ejecutar(() => llamar('operarios.crear', { nombre }), `${nombre} agregado`, vistaOperarios);
   };
   $$('button[data-ren]', c).forEach((b) => b.onclick = async () => {
     const o = estado.operarios.find((x) => x.id === b.dataset.ren);
@@ -2308,6 +2351,7 @@ async function vistaCobros() {
   const c = $('#contenido');
   const turno = ++estado.turno;
   const saltar = saltarMemoria();
+  cabecera('Pendientes de pago');
   const previo = saltar ? null : memoria('tareas.pendientesDePago');
   if (previo) dibujarCobros(c, previo);
   else if (!(saltar && c.dataset.vista === 'cobros')) { c.dataset.vista = ''; c.innerHTML = '<p class="vacio">Cargando…</p>'; }
@@ -2326,16 +2370,15 @@ function dibujarCobros(c, lista) {
   lista = lista.slice();
   lista.sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
   const total = lista.reduce((s, t) => s + (Number(t.monto) || 0), 0);
-  let html = `<h2 class="dia">Pendientes de pago</h2>`;
+  cabecera('Pendientes de pago');
+  let html = '';
   if (!lista.length) html += '<p class="vacio">No hay nada pendiente de cobro.</p>';
-  else html += `<p class="ayuda">${lista.length} trabajo(s) sin cobrar · Total ${esc(plata(total))}</p>`;
-  html += lista.map((t) => `<article class="tarea atrasada"><div class="fila1">
-      <span class="hora">${esc(fechaCorta(t.fecha))}</span><span class="tipo">${esc(nombreOperario(t.operarioId))}</span>
-      <span class="estado atrasada">${esc(plata(t.monto))}</span></div>
-      <div class="titulo">${esc(t.nombre || t.direccion || t.titulo)}</div>
-      ${t.nombre && t.direccion && t.direccion !== t.nombre ? `<div class="detalle">${esc(t.direccion)}</div>` : ''}
-      <div class="marcas"><span class="marca">${t.comprobante === 'RECIBO' ? 'Recibo' : 'Factura'}</span></div>
-      <div class="acciones"><button type="button" class="btn verde chico" data-cob="${esc(t.id)}">✓ Marcar cobrado</button></div></article>`).join('');
+  else {
+    html += `<div class="res-num"><b>${esc(plata(total))}</b><div>${lista.length === 1 ? '1 trabajo sin cobrar' : lista.length + ' trabajos sin cobrar'}</div></div>
+      <div class="caja">${lista.map((t) => `<article class="pg"><div class="pg-1"><span class="dir">${esc(t.nombre || t.direccion || t.titulo)}</span><b>${esc(plata(t.monto))}</b></div>
+        <div class="pg-2"><span>${t.nombre && t.direccion && t.direccion !== t.nombre ? esc(t.direccion) + '<br>' : ''}${esc(diaCorto(t.fecha))}/${esc(t.fecha.slice(5, 7))} · ${esc(nombreOperario(t.operarioId))} · ${t.comprobante === 'RECIBO' ? 'Recibo' : 'Factura'}</span>
+        <button type="button" class="btn chico" data-cob="${esc(t.id)}">Marcar cobrado</button></div></article>`).join('')}</div>`;
+  }
   c.innerHTML = html;
   $$('button[data-cob]', c).forEach((b) => b.onclick = async () => {
     const t = lista.find((x) => x.id === b.dataset.cob);
@@ -2344,7 +2387,7 @@ function dibujarCobros(c, lista) {
     const resto = lista.filter((x) => x !== t);
     guardarMemoria('tareas.pendientesDePago', {}, resto);
     if (c.dataset.vista === 'cobros') dibujarCobros(c, resto);
-    aviso('Marcado como cobrado ✓', 'ok');
+    aviso('Marcado como cobrado', 'ok');
     try {
       await llamar('tareas.confirmarCobro', { id: t.id });
       refrescarInicio();
@@ -2387,23 +2430,31 @@ const compararVer = (a, b) => {
   return 0;
 };
 let infoUltima = null;
+/** Para el renglón del operario: "App al día" o qué le falta. */
+function versionCorta(o) {
+  const u = infoUltima;
+  if (!u || !u.web) return '';
+  if (o.versionApp && u.apk && o.versionApk && compararVer(o.versionApk, u.apk.version) < 0) return '<span class="ver-mal">Le falta instalar la app nueva</span>';
+  return !o.versionApp || compararVer(o.versionApp, u.web.version) < 0 ? '<span class="ver-mal">Le falta actualizar la app</span>' : '<span class="ver-ok">App al día</span>';
+}
 function lineaVersionOperario(o) {
   const u = infoUltima;
   if (!o.versionApp) {
-    return `Versión: anterior a 1.0.23${u ? ' · <span class="ver-mal">⚠️ Desactualizada</span>' : ''}`;
+    return `Versión: anterior a 1.0.23${u ? ' · <span class="ver-mal">Desactualizada</span>' : ''}`;
   }
   // Dos números distintos: las pantallas (se bajan solas con wifi) y el APK (hay que instalarlo).
   const txt = `Pantallas ${esc(o.versionApp)}${o.versionApk ? ` · APK ${esc(o.versionApk)}` : ''}`;
   if (!u || !u.web) return txt;
   const faltas = [];
-  if (compararVer(o.versionApp, u.web.version) < 0) faltas.push(`⚠️ Faltan las pantallas nuevas (${esc(u.web.version)}): se bajan solas con wifi`);
-  if (u.apk && o.versionApk && compararVer(o.versionApk, u.apk.version) < 0) faltas.push(`⚠️ Falta instalar el APK ${esc(u.apk.version)}`);
-  if (!faltas.length) return `${txt} · <span class="ver-ok">✅ Al día</span>`;
+  if (compararVer(o.versionApp, u.web.version) < 0) faltas.push(`Faltan las pantallas nuevas (${esc(u.web.version)}): se bajan solas con wifi`);
+  if (u.apk && o.versionApk && compararVer(o.versionApk, u.apk.version) < 0) faltas.push(`Falta instalar el APK ${esc(u.apk.version)}`);
+  if (!faltas.length) return `${txt} · <span class="ver-ok">Al día</span>`;
   return `${txt}${faltas.map((f) => `<br><span class="ver-mal">${f}</span>`).join('')}`;
 }
 
 async function vistaResumen(fecha) {
   const c = $('#contenido');
+  if (c.dataset.vista !== 'resumen') cabecera('Resumen');
   const turno = ++estado.turno;
   if (!fecha) {
     // Sin fecha (pestaña Resumen o tocar la notificación): el resumen sin leer más viejo
@@ -2433,53 +2484,6 @@ async function vistaResumen(fecha) {
   } finally { cargando(false); }
 }
 
-/** Una línea por tarea: qué pasó, cobro, planilla y aviso. */
-function lineaResumen(t) {
-  const titulo = t.tipo === 'MANUAL' ? String(t.titulo || '').toUpperCase() : (t.nombre || t.direccion);
-  const sinHacer = t.estado === 'PENDIENTE' && t.fecha < hoy();
-  const est = t.estado === 'HECHA' ? `<span class="r-est ok">✓ Hecha${t.hechaEn ? ' ' + esc(horaDe(t.hechaEn)) : ''}</span>`
-    : t.estado === 'PASADA' ? '<span class="r-est pasada">➡️ Pasada</span>'
-      : sinHacer ? '<span class="r-est mal">❌ No se hizo</span>' : '<span class="r-est pend">Pendiente</span>';
-  const marcas = [];
-  if (t.estado === 'PASADA') {
-    // "Tarea del 16/12 pasada al 18/12" y, si la volvieron a pasar, dónde quedó al final.
-    const ddmm = (f) => String(f || '').slice(8, 10) + '/' + String(f || '').slice(5, 7);
-    const fin = t.destinoFinal;
-    let despues = '';
-    if (fin && fin.fecha !== t.pasadaA) {
-      despues = fin.estado === 'HECHA' ? ` · se hizo el ${ddmm(fin.fecha)}`
-        : fin.estado === 'BORRADA' ? ' · después se borró'
-          : ` · ahora está para el ${ddmm(fin.fecha)}${fin.fecha === hoy() ? ' (hoy)' : ''}`;
-    } else if (fin && fin.estado === 'HECHA') despues = ' · ya se hizo';
-    else if (fin && fin.estado === 'BORRADA') despues = ' · después se borró';
-    marcas.push(`<span class="marca amarillo">➡️ Tarea del ${esc(ddmm(t.fecha))} pasada al ${esc(ddmm(t.pasadaA))}${esc(despues)}</span>`);
-  }
-  if (t.estado === 'HECHA') {
-    if (t.seCobra) {
-      marcas.push(t.abono === 'SI' ? `<span class="marca verde">💵 Cobró ${esc(plata(t.monto))}</span>`
-        : `<span class="marca rojo">No cobró ${esc(plata(t.monto))}${t.cobroConfirmado ? ' · cobrado después' : ''}</span>`);
-    }
-    if (t.aviso !== 'NO') marcas.push(t.avisoEntregado === 'SI' ? '<span class="marca verde">✅ Aviso entregado</span>' : '<span class="marca rojo">❌ Aviso NO entregado</span>');
-    if (t.tipo === 'AVISO') {
-      marcas.push(t.entregaAviso === 'FOTO'
-        ? marcaFotosAviso(t)
-        : '<span class="marca verde">Aviso entregado en mano</span>');
-    }
-    if (t.conPlanilla && !t.planillaUsada) marcas.push('<span class="marca rojo">❌ Faltó la planilla</span>');
-  }
-  if (t.planillaUsada && t.planillaPdfId) {
-    const link = `<a href="https://drive.google.com/file/d/${encodeURIComponent(t.planillaPdfId)}/view" target="_blank" rel="noopener">ver PDF</a>`;
-    marcas.push(t.conPlanilla ? `<span class="marca verde">✅ Planilla generada · ${link}</span>` : `<span class="marca amarillo">⚠️ Planilla extra · ${link}</span>`);
-  } else if (t.planillaUsada) marcas.push('<span class="marca rojo">❌ Faltó la planilla (el PDF no llegó)</span>');
-  const fotosT = fotosDeTarea(t);
-  if (fotosT.length) marcas.push(marcaFotosTarea(t, fotosT));
-  return `<div class="r-tarea ${t.estado === 'HECHA' ? 'hecha' : ''} ${t.estado === 'PASADA' ? 'r-es-pasada' : sinHacer ? 'r-es-sinhacer' : ''}"><div class="r-fila1"><span class="hora">${esc(textoHora(t))}</span><span class="r-tipo t-${t.tipo}">${esc(TIPOS[t.tipo])}</span>${est}</div>
-    <div class="r-titulo">${esc(titulo || '(sin cliente)')}</div>
-    ${t.nota ? `<div class="nota-t">📝 ${conWhatsapp(t.nota.toUpperCase())}</div>` : ''}
-    ${t.observaciones ? `<div class="nota-t">OBSERVACIONES DEL OPERARIO: ${conWhatsapp(t.observaciones.toUpperCase())}</div>` : ''}
-    ${marcas.length ? `<div class="marcas">${marcas.join('')}</div>` : ''}${listaFotosTarea(fotosT)}</div>`;
-}
-
 function dibujarResumen(c, r) {
   c.dataset.vista = 'resumen';
   const fecha = r.fecha, min = sumarDias(hoy(), -DIAS_RESUMEN), max = hoy();
@@ -2490,37 +2494,34 @@ function dibujarResumen(c, r) {
   const noHechas = tareas.filter((t) => t.estado === 'PENDIENTE' && t.fecha < hoy()).length;
   const pasadas = tareas.filter((t) => t.estado === 'PASADA').length;
 
-  let html = `<div class="res-nav">
-      <button type="button" class="btn chico" data-dia="-1" ${fecha <= min ? 'disabled' : ''} aria-label="Día anterior">←</button>
-      <div class="res-fecha"><h2 class="dia">Resumen · ${esc(fechaLinda(fecha))}</h2>
-        <input type="date" id="res-fecha" value="${fecha}" min="${min}" max="${max}" aria-label="Elegir fecha"></div>
-      <button type="button" class="btn chico" data-dia="1" ${fecha >= max ? 'disabled' : ''} aria-label="Día siguiente">→</button>
-    </div>`;
-  if (r.actualizado) html += '<p class="res-actualizado">🔄 Actualizado: algún operario sincronizó después del aviso de las 7:00.</p>';
+  cabecera(esc((fecha === hoy() ? 'Hoy, ' + diaCorto(fecha).toLowerCase() : diaCorto(fecha) + '/' + fecha.slice(5, 7))), { acciones:
+    `<button type="button" class="btn-icono" data-dia="-1" ${fecha <= min ? 'disabled' : ''} aria-label="Día anterior">${ico.atras}</button>
+     <button type="button" class="btn-icono" data-dia="1" ${fecha >= max ? 'disabled' : ''} aria-label="Día siguiente">${ico.abrir}</button>
+     <span class="btn-icono dia-cal" title="Elegir fecha">${ico.calendario}<input type="date" id="res-fecha" value="${fecha}" min="${min}" max="${max}" aria-label="Elegir fecha"></span>` });
+  let html = '';
+  if (r.actualizado) html += '<p class="res-actualizado">Actualizado: algún operario sincronizó después del aviso de las 7:00.</p>';
   if (!tareas.length) {
     html += '<p class="vacio">No hubo tareas este día.</p>';
   } else {
-    html += `<div class="res-totales">
-      <div class="res-total"><strong>${hechas.length} de ${tareas.length} tareas hechas${fecha === hoy() ? ' hoy' : ''}</strong>
-        <div class="barra-av"><i style="width:${Math.round(100 * hechas.length / tareas.length)}%"></i></div></div>
-      ${noHechas ? `<button type="button" class="r-mal res-ir" data-ir="r-es-sinhacer"><strong>${noHechas}</strong> sin hacer ›</button>` : ''}
-      ${pasadas ? `<button type="button" class="res-ir r-pasada" data-ir="r-es-pasada"><strong>${pasadas}</strong> ${pasadas === 1 ? 'pasada' : 'pasadas'} ›</button>` : ''}
-      ${cobrado ? `<div class="r-ok">Cobrado <strong>${esc(plata(cobrado))}</strong></div>` : ''}
-      ${noCobrado ? `<div class="r-mal">Sin cobrar <strong>${esc(plata(noCobrado))}</strong></div>` : ''}
-    </div>`;
+    html += `<div class="res-num"><b>${hechas.length}</b>de ${tareas.length} ${tareas.length === 1 ? 'tarea hecha' : 'tareas hechas'}</div>
+      <div class="avance ancho"><i style="width:${Math.round(100 * hechas.length / tareas.length)}%"></i></div>
+      <div class="res-mas">
+      ${noHechas ? `<button type="button" class="mal-txt" data-ir="r-es-sinhacer">${noHechas} sin hacer${ico.abrir}</button>` : ''}
+      ${pasadas ? `<button type="button" data-ir="r-es-pasada">${pasadas} ${pasadas === 1 ? 'pasada' : 'pasadas'}${ico.abrir}</button>` : ''}
+      ${cobrado ? `<span>Cobrado <strong>${esc(plata(cobrado))}</strong></span>` : ''}
+      ${noCobrado ? `<span class="mal-txt">Sin cobrar <strong>${esc(plata(noCobrado))}</strong></span>` : ''}</div>`;
     const grupos = {};
     tareas.forEach((t) => { (grupos[t.operarioId] = grupos[t.operarioId] || []).push(t); });
     const orden = [...estado.operarios.map((o) => o.id), DUENO, ...Object.keys(grupos)].filter((id, i, a) => grupos[id] && a.indexOf(id) === i);
     orden.forEach((id) => {
-      const ts = grupos[id], h = ts.filter((t) => t.estado === 'HECHA').length;
-      html += `<section class="res-op"><h3><span>${esc(id === DUENO ? 'Mis trabajos' : nombreOperario(id))}</span><small>${h} de ${ts.length} hechas</small></h3>
-        <div class="barra-av"><i style="width:${Math.round(100 * h / ts.length)}%"></i></div>
-        ${ts.map(lineaResumen).join('')}</section>`;
+      html += bloqueOperario(id, grupos[id], grupos[id].map((t) => tarjetaTarea(t, { soloVer: true, abierta: estado.abiertas.resumen,
+        clase: t.estado === 'PASADA' ? 'r-es-pasada' : t.estado === 'PENDIENTE' && t.fecha < hoy() ? 'r-es-sinhacer' : '' })).join(''));
     });
   }
   html += '<div id="aviso-celular" class="res-celular"></div>';
   c.innerHTML = html;
-  // "1 pasada ›" / "2 sin hacer ›": lleva a esas tareas y las resalta.
+  conectarAbrir(c, 'resumen');
+  // "1 pasada" / "2 sin hacer": lleva a esas tareas y las resalta.
   $$('button[data-ir]', c).forEach((b) => b.onclick = () => {
     const els = $$('.' + b.dataset.ir, c);
     if (!els.length) return;
@@ -2533,8 +2534,9 @@ function dibujarResumen(c, r) {
     });
   });
   const ir = (f) => { if (f >= min && f <= max) location.hash = '#/resumen/' + f; };
-  $$('button[data-dia]', c).forEach((b) => b.onclick = () => ir(sumarDias(fecha, Number(b.dataset.dia))));
-  $('#res-fecha', c).onchange = (e) => { if (e.target.value) ir(e.target.value); };
+  $$('#cab-acc button[data-dia]').forEach((b) => b.onclick = () => ir(sumarDias(fecha, Number(b.dataset.dia))));
+  $('#res-fecha').onclick = (e) => { try { e.target.showPicker(); } catch { /* lo abre el navegador */ } };
+  $('#res-fecha').onchange = (e) => { if (e.target.value) ir(e.target.value); };
   prepararAvisoCelular($('#aviso-celular', c));
 }
 
@@ -2550,7 +2552,7 @@ function claveABytes(b64) {
 async function prepararAvisoCelular(el) {
   if (!el) return;
   if (!ES_CELULAR) {
-    el.innerHTML = '<p class="ayuda">🔔 El aviso de las 7:00 con el resumen llega solo a tu celular (en la PC se ve acá y en la campanita).</p>';
+    el.innerHTML = '<p class="ayuda">El aviso de las 7:00 con el resumen llega solo a tu celular (en la PC se ve acá y en la campanita).</p>';
     return;
   }
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window) || ES_LOCAL) {
@@ -2565,7 +2567,7 @@ async function prepararAvisoCelular(el) {
   } catch { el.innerHTML = ''; return; }
   const activo = sub && cfg.registrado && cfg.registrado.endpoint === sub.endpoint && Notification.permission === 'granted';
   if (activo) {
-    el.innerHTML = `<p class="ayuda">🔔 Este celular recibe el aviso del resumen a las 7:00 (lunes a viernes, menos feriados).</p>
+    el.innerHTML = `<p class="ayuda">Este celular recibe el aviso del resumen a las 7:00 (lunes a viernes, menos feriados).</p>
       <button type="button" class="btn chico" id="push-probar">Probar el aviso ahora</button>`;
     $('#push-probar', el).onclick = async () => {
       try {
@@ -2578,7 +2580,7 @@ async function prepararAvisoCelular(el) {
   const otro = cfg.registrado && (!sub || cfg.registrado.endpoint !== sub.endpoint);
   el.innerHTML = `<p class="ayuda">${otro ? `Hoy el aviso llega a otro equipo (${esc(cfg.registrado.equipo || '?')}). ` : ''}Activalo para que te llegue
       la notificación "Resumen del día" a las 7:00 en este celular, aunque la app esté cerrada.</p>
-    <button type="button" class="btn primario" id="push-activar">🔔 Recibir el aviso de las 7:00 en este celular</button>`;
+    <button type="button" class="btn primario" id="push-activar">Recibir el aviso de las 7:00 en este celular</button>`;
   $('#push-activar', el).onclick = async () => {
     try {
       const permiso = await Notification.requestPermission();
@@ -2607,7 +2609,7 @@ async function abrirCampanita() {
   const sinLeer = ns.filter((n) => !n.leida).length;
   if (sinLeer) botones.push({ texto: 'Marcar todas como leídas', valor: '__todas', clase: 'item-notif chico-texto' });
   const r = await dialogo({
-    titulo: '🔔 Notificaciones',
+    titulo: 'Notificaciones',
     html: ns.length ? '<p class="ayuda">Tocá una para ver el resumen de ese día.</p>'
       : '<p class="ayuda">Todavía no hay notificaciones. Cada día hábil a las 7:00 llega el resumen del día anterior.</p>',
     botones: botones.length ? botones : [{ texto: 'Cerrar', valor: null }],
@@ -2626,21 +2628,22 @@ async function vistaPedidos() {
   const c = $('#contenido');
   const turno = ++estado.turno;
   c.dataset.vista = 'pedidos';
+  cabecera('Pedidos para el Excel');
   c.innerHTML = '<p class="vacio">Cargando…</p>';
   try {
     cargando(true);
     const r = await llamar('pedidos.listar');
     if (turno !== estado.turno) return;
-    let html = '<h2 class="dia">Pedidos para el Excel</h2>';
+    let html = '';
     if (!r.pedidos.length) {
-      html += '<p class="vacio">No hay pedidos pendientes. ✓</p>';
+      html += '<p class="vacio">No hay pedidos pendientes.</p>';
     } else {
-      html += `<p class="ayuda">Copiá el pedido y pegalo en el complemento de Claude en el Excel CONCILIACION BANCARIA (hoja Facturas-Recibos).
+      html += `<p class="ayuda margen">Copiá el pedido y pegalo en el complemento de Claude en el Excel CONCILIACION BANCARIA (hoja Facturas-Recibos).
         Cuando esté cargado, tocá "Pasado" y la lista se limpia.</p>
         <pre class="pedido-texto" id="pedido-texto">${esc(r.texto)}</pre>
-        <div class="acciones">
-          <button type="button" class="btn primario" id="ped-copiar">📋 Copiar pedido</button>
-          <button type="button" class="btn verde" id="ped-pasado">✓ Pasado</button>
+        <div class="margen fila-2">
+          <button type="button" class="btn" id="ped-pasado">Pasado</button>
+          <button type="button" class="btn primario" id="ped-copiar">Copiar pedido</button>
         </div>`;
     }
     c.innerHTML = html;

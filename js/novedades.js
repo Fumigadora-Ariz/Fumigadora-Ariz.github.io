@@ -155,4 +155,21 @@ export const NOVEDADES = [
       ],
     },
   },
+  {
+    id: '2026-12-22a',
+    cambios: [
+      'Diseño nuevo: cada tarea ocupa un renglón y se abre al tocarla. Ahí están Subir, Bajar, Editar, Pasar y Borrar.',
+      'Agenda y Resumen: cada operario va en su bloque, con cuántas tareas lleva hechas.',
+      'Tocá el nombre del mes para ver el mes entero, y la lupa para buscar una tarea.',
+      'Ver fotos, Compartir y Ver planilla ahora son botones adentro de cada tarea.',
+      'Tareas de prueba para un operario nuevo: cuando la termina, se borra sola.',
+    ],
+    operarios: {
+      version: '1.1.0',
+      cambios: [
+        'El mismo diseño nuevo. La planilla es una lista con los tres botones de siempre y Observación al lado, por depto.',
+        'Las normas son las mismas de antes.',
+      ],
+    },
+  },
 ];

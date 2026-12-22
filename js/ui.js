@@ -32,6 +32,11 @@ export function fechaLinda(s) {
   if (s === sumarDias(hoy(), 1)) return 'Mañana, ' + base;
   return base.charAt(0).toUpperCase() + base.slice(1);
 }
+/** "Lunes 21" */
+export function diaCorto(s) {
+  const d = deIso(s), n = DIAS[d.getDay()];
+  return n.charAt(0).toUpperCase() + n.slice(1) + ' ' + d.getDate();
+}
 export function fechaCorta(s) {
   const [a, m, d] = s.split('-');
   return `${d}/${m}/${a}`;
@@ -73,7 +78,7 @@ export function dialogo({ titulo, html = '', botones, volver = false, foco = tru
       <h3>${esc(titulo)}</h3><div class="dialogo-cuerpo">${html}</div>
       <div class="dialogo-botones">${botones.map((b, i) =>
         `<button type="button" class="btn ${b.clase || ''}" data-i="${i}">${esc(b.texto)}</button>`).join('')}</div>
-      ${volver ? `<button type="button" class="btn volver" data-volver="1">${typeof volver === 'string' ? esc(volver) : '← Volver, no marcar nada'}</button>` : ''}</div>`;
+      ${volver ? `<button type="button" class="btn volver" data-volver="1">${typeof volver === 'string' ? esc(volver) : 'Volver'}</button>` : ''}</div>`;
     document.body.appendChild(fondo);
     const cerrar = (v) => { fondo.remove(); resolver(v); };
     fondo.addEventListener('click', (e) => {

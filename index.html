@@ -1,14 +1,15 @@
 <!doctype html>
-<html lang="es-AR" data-tema="claro">
+<html lang="es-AR">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Fumigadora Ariz General</title>
-  <meta name="theme-color" content="#12335c">
+  <meta name="theme-color" content="#e2e5e9">
   <meta name="description" content="Tareas, operarios y cobros de Fumigadora Ariz">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" href="iconos/favicon-48.png">
   <link rel="apple-touch-icon" href="iconos/apple-touch-icon.png">
+  <link rel="stylesheet" href="diseno.css">
   <link rel="stylesheet" href="app.css">
   <script type="module" src="js/app.js"></script>
 </head>
@@ -35,32 +36,34 @@
 
   <!-- App -->
   <div id="app" class="oculto">
-    <header class="barra">
-      <img src="iconos/icono-192.png" alt="">
-      <h1>Fumigadora Ariz <small id="barra-equipo">General</small></h1>
+    <header class="cab">
+      <span id="cab-izq"></span>
+      <h1 id="cab-titulo"></h1>
+      <span id="cab-acc"></span>
       <button type="button" class="btn-icono campanita" id="btn-campanita" title="Notificaciones" aria-label="Notificaciones">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15zM10 21h4"/></svg>
         <span class="punto-campana oculto" id="punto-campana"></span>
       </button>
       <button type="button" class="btn-icono" id="btn-actualizar" title="Actualizar" aria-label="Actualizar">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.500-5.800M20 3v4.500h-4.500"/></svg>
       </button>
+      <img class="logo" src="iconos/icono-192.png" alt="Fumigadora Ariz">
     </header>
     <nav class="pestanas">
       <a href="#/agenda" data-ruta="agenda">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Agenda</a>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.500 3v4M15.500 3v4"/></svg>Agenda</a>
       <a href="#/mis" data-ruta="mis">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Mis trabajos</a>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.500 12.300l2.600 2.600 4.600-5.400"/></svg>Mis trabajos</a>
       <a href="#/operarios" data-ruta="operarios">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/><path d="M16 3.1a4 4 0 0 1 0 7.8M22 21v-2a4 4 0 0 0-3-3.9"/></svg>Operarios<span class="punto oculto" id="punto-operarios"></span></a>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.500"/><path d="M3 20c0-3.500 2.500-6 6-6s6 2.500 6 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3 2.800 3 5.500"/></svg>Operarios<span class="punto oculto" id="punto-operarios"></span></a>
       <a href="#/cobros" data-ruta="cobros">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>Pendientes de pago<span class="punto oculto" id="punto-cobros"></span></a>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.600"/></svg>Pagos<span class="punto oculto" id="punto-cobros"></span></a>
       <a href="#/resumen" data-ruta="resumen">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>Resumen<span class="punto oculto" id="punto-resumen"></span></a>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19v-8M12 19V5M19 19v-5"/></svg>Resumen<span class="punto oculto" id="punto-resumen"></span></a>
     </nav>
     <a href="#/pedidos" class="banner-pedidos oculto" id="banner-pedidos"></a>
     <main id="contenido"></main>
-    <button type="button" class="fab oculto" id="fab">+ Tarea</button>
+    <button type="button" class="fab oculto" id="fab" title="Agregar tarea" aria-label="Agregar tarea"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
   </div>
 
   <div id="aviso" class="aviso" role="status" aria-live="polite"></div>

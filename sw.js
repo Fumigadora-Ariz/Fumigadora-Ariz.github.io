@@ -2,10 +2,11 @@
 // Estrategia "abrir con lo guardado y actualizar por detrás": la app abre al instante con la
 // copia del equipo (no espera a internet) y en paralelo baja lo nuevo; la próxima vez que se
 // abre ya usa la versión nueva. Sin conexión, igual abre.
-const VERSION = 'fa-general-1.0.0-20261221-231922';
+const VERSION = 'fa-general-1.0.0-20261221-234944';
 const ARCHIVOS = [
-  './', 'index.html', 'app.css', 'manifest.webmanifest',
-  'js/app.js', 'js/api.js', 'js/bloqueo.js', 'js/config.js', 'js/ui.js', 'js/planilla.js', 'js/planilla-entorno.js', 'js/novedades.js',
+  './', 'index.html', 'diseno.css', 'app.css', 'manifest.webmanifest',
+  'letras/barlow-400.woff2', 'letras/barlow-500.woff2', 'letras/barlow-600.woff2', 'letras/barlow-sc-500.woff2', 'letras/barlow-sc-600.woff2',
+  'js/app.js', 'js/api.js', 'js/bloqueo.js', 'js/config.js', 'js/ui.js', 'js/iconos.js', 'js/planilla.js', 'js/planilla-entorno.js', 'js/novedades.js',
   'iconos/icono-192.png', 'iconos/icono-512.png', 'iconos/favicon-48.png', 'iconos/apple-touch-icon.png', 'iconos/badge-96.png'];
 
 // Ícono chico de la barra de arriba (silueta blanca, el mismo que iconos/badge-96.png). Va adentro de este

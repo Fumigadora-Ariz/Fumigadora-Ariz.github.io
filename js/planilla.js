@@ -7,12 +7,13 @@ import {
   esc, $, $$, fechaCorta, aviso, dialogo,
   borradorPlanilla, guardarBorradorPlanilla, planillaPrevia, mandarPlanilla,
 } from './planilla-entorno.js';
+import { ico } from './iconos.js';
 
 const LETRAS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const ACC = {
-  FUMIGO: { texto: '✓ Fumigó', clase: 'verde' },
-  NO_QUIERE: { texto: '✋ No quiere', clase: 'rojo' },
-  NADIE: { texto: '🚪 No hay nadie', clase: 'gris' },
+  FUMIGO: { texto: 'Fumigó', ico: ico.si },
+  NO_QUIERE: { texto: 'No quiere', ico: ico.no },
+  NADIE: { texto: 'No hay nadie', ico: ico.puerta },
 };
 const OBS = ['Volver otro día', 'Hay mascota', 'Pidió que no fumiguen la cocina'];
 
@@ -120,24 +121,24 @@ function dibujar() {
 function htmlArmar() {
   const { t, p } = abierta;
   const previa = planillaPrevia(t.id);
-  const stepper = (campo, valor, texto) => `<div class="pl-paso"><span>${texto}</span>
-    <div class="pl-stepper"><button type="button" class="btn" data-menos="${campo}">−</button>
-    <strong>${valor}</strong><button type="button" class="btn" data-mas="${campo}">+</button></div></div>`;
-  let html = `<header class="pl-barra"><button type="button" class="btn chico" data-salir="1">← Volver</button>
-    <h2>Planilla de control</h2></header><div class="pl-cuerpo">
-    <p class="pl-dir">${esc(lugar())}</p>`;
+  const stepper = (campo, valor, texto) => `<div class="pl-caja"><span>${texto}</span>
+    <div class="pl-stepper"><button type="button" class="btn" data-menos="${campo}" aria-label="Menos">−</button>
+    <strong>${valor}</strong><button type="button" class="btn" data-mas="${campo}" aria-label="Más">+</button></div></div>`;
+  let html = `<header class="pl-cab"><div class="pl-ancho pl-tit"><button type="button" class="btn-icono" data-salir="1" aria-label="Volver">${ico.atras}</button>
+    <h2>Planilla de control</h2></div></header><div class="pl-cuerpo">
+    <p class="pl-dir dir">${esc(lugar())}</p>`;
   if (previa && previa.modo) {
-    html += `<div class="pl-previa"><p>La vez pasada (${esc(fechaCorta(previa.fecha))}) fue:<br><strong>${esc(forma(previa))}</strong></p>
-      <button type="button" class="btn verde grande" data-previa="1">✓ Usar la misma</button></div>
+    html += `<div class="pl-caja pl-previa"><p>La vez pasada (${esc(fechaCorta(previa.fecha))}) fue:<br><strong>${esc(forma(previa))}</strong></p>
+      <button type="button" class="btn primario grande" data-previa="1">Usar la misma</button></div>
       <h3>O armala distinta:</h3>`;
   }
   html += `<h3>¿Cómo están numerados los departamentos?</h3>
     <div class="pl-modos">
-      <button type="button" class="btn ${p.modo === 'PISO' ? 'primario' : ''}" data-modo="PISO">🏢 Por piso y letra<small>Ej.: 3° B</small></button>
-      <button type="button" class="btn ${p.modo === 'UNIDAD' ? 'primario' : ''}" data-modo="UNIDAD">🔢 Por número de unidad<small>Ej.: Unidad 12</small></button>
+      <button type="button" class="btn ${p.modo === 'PISO' ? 'primario' : ''}" data-modo="PISO">Por piso y letra<small>Ej.: 3° B</small></button>
+      <button type="button" class="btn ${p.modo === 'UNIDAD' ? 'primario' : ''}" data-modo="UNIDAD">Por número de unidad<small>Ej.: Unidad 12</small></button>
     </div>`;
   if (p.modo === 'PISO') {
-    html += `<div class="pl-paso"><span>¿Hay departamentos en planta baja?</span>
+    html += `<div class="pl-caja"><span>¿Hay departamentos en planta baja?</span>
       <div class="pl-sino"><button type="button" class="btn ${p.pb ? 'primario' : ''}" data-pb="1">Sí</button>
       <button type="button" class="btn ${!p.pb ? 'primario' : ''}" data-pb="0">No</button></div></div>
       ${stepper('pisos', p.pisos + '°', '¿Hasta qué piso llega?')}
@@ -145,23 +146,23 @@ function htmlArmar() {
     const hayDistintos = Object.keys(p.letrasPiso || {}).length > 0;
     if (p.verPisos || hayDistintos) {
       // Un renglón por piso (de arriba para abajo, como el edificio) con su cantidad de letras.
-      html += `<div class="pl-paso"><span>Cantidad de deptos de cada piso</span>
+      html += `<div class="pl-caja"><span>Cantidad de deptos de cada piso</span>
         <p class="pl-ayuda">Tocá − o + en los pisos que tienen otra cantidad.</p>
         ${pisosDe(p).slice().reverse().map((piso) => {
           const n = letrasDe(p, piso), distinto = n !== p.letras;
           return `<div class="pl-piso-fila ${distinto ? 'distinto' : ''}"><span>${esc(nombrePiso(piso))}</span>
-            <button type="button" class="btn" data-pmenos="${piso}">−</button><strong>A a ${LETRAS[n - 1]}</strong>
-            <button type="button" class="btn" data-pmas="${piso}">+</button></div>`;
+            <button type="button" class="btn" data-pmenos="${piso}" aria-label="Menos">−</button><strong>A a ${LETRAS[n - 1]}</strong>
+            <button type="button" class="btn" data-pmas="${piso}" aria-label="Más">+</button></div>`;
         }).join('')}</div>`;
     } else {
-      html += `<button type="button" class="btn pl-otros" data-verpisos="1">🏢 Algunos pisos tienen otra cantidad de deptos</button>`;
+      html += `<button type="button" class="btn pl-otros" data-verpisos="1">Algunos pisos tienen otra cantidad de deptos</button>`;
     }
   } else if (p.modo === 'UNIDAD') {
     html += stepper('unidades', p.unidades, '¿Cuántas unidades hay?');
   }
   if (p.modo) {
     html += `<p class="pl-total">Son <strong>${cantidad(p)}</strong> ${p.modo === 'PISO' ? 'departamentos' : 'unidades'}.</p>
-      <button type="button" class="btn verde grande" data-empezar="1">Empezar la planilla →</button>`;
+      <button type="button" class="btn primario grande" data-empezar="1">Empezar la planilla</button>`;
   }
   return html + '</div>';
 }
@@ -214,36 +215,38 @@ function cuenta(p) {
   return c;
 }
 
+/** Parte de arriba: cuántos van marcados, la barra de avance y los títulos de las columnas (con la cuenta de cada una). */
+function htmlCuenta(p) {
+  const c = cuenta(p), total = p.filas.length, van = total - c.falta;
+  const que = p.modo === 'PISO' ? 'deptos marcados' : 'unidades marcadas';
+  return `<div class="pl-ancho pl-cuenta"><div class="pl-cuantos">${c.falta ? `${van} de ${total} ${que}, ${c.falta === 1 ? 'falta 1' : 'faltan ' + c.falta}`
+    : p.modo === 'PISO' ? `Están los ${total} deptos marcados` : `Están las ${total} unidades marcadas`}</div>
+    <div class="avance"><i style="width:${total ? Math.round(100 * van / total) : 0}%"></i></div>
+    <div class="pl-cols"><span>${p.modo === 'PISO' ? 'Depto' : 'Unidad'}</span>${Object.entries(ACC).map(([k, a]) =>
+      `<span>${a.texto}<b>${c[k]}</b></span>`).join('')}<span class="pl-sep">Observación<b>${p.filas.filter((f) => f.obs).length}</b></span></div></div>`;
+}
+
 function htmlLista() {
   const { p } = abierta;
-  const c = cuenta(p);
-  let html = `<header class="pl-barra"><button type="button" class="btn chico" data-salir="1">← Volver</button>
-    <h2>${esc(lugar())}</h2></header>
-    <div class="pl-cuenta"><span class="v">Fumigó ${c.FUMIGO}</span><span class="r">No quiere ${c.NO_QUIERE}</span>
-      <span class="g">No hay nadie ${c.NADIE}</span><span>Faltan ${c.falta}</span></div>
-    <div class="pl-cuerpo">`;
-  let piso = null;
+  let html = `<header class="pl-cab"><div class="pl-ancho pl-tit"><button type="button" class="btn-icono" data-salir="1" aria-label="Volver">${ico.atras}</button>
+    <h2 class="dir">${esc(lugar())}</h2></div>${htmlCuenta(p)}</header><div class="pl-ancho">`;
   // Observaciones de la vez pasada: se muestran aparte (la nueva arranca vacía).
   const antes = Object.fromEntries(((planillaPrevia(abierta.t.id) || {}).obs || []).map((o) => [o.u, o.obs]));
   p.filas.forEach((f, i) => {
-    if (p.modo === 'PISO' && f.piso !== piso) {
-      piso = f.piso;
-      html += `<h3 class="pl-piso">${piso === 'PB' ? 'Planta baja' : 'Piso ' + piso}</h3>`;
-    }
-    html += `<div class="pl-fila ${f.accion || ''}" data-i="${i}">
-      <div class="pl-u">${esc(etiqueta(f))}</div>
-      ${f.accion === 'FUMIGO' && f.nombre ? `<div class="pl-det">Atendió: <strong>${esc(f.nombre.toUpperCase())}</strong></div>` : ''}
-      ${antes[f.u] ? `<div class="pl-det pl-antes">🕘 La vez pasada: ${esc(String(antes[f.u]).toUpperCase())}</div>` : ''}
-      ${f.obs ? `<div class="pl-det">📝 ${esc(f.obs.toUpperCase())}</div>` : ''}
-      <div class="pl-botones">${Object.entries(ACC).map(([k, a]) =>
-        `<button type="button" class="btn ${f.accion === k ? a.clase + ' elegido' : ''}" data-a="${k}" data-i="${i}">${a.texto}</button>`).join('')}</div>
-      <button type="button" class="btn chico pl-obs" data-obs="${i}">📝 ${f.obs ? 'Cambiar observación' : 'Agregar observación'}</button>
+    const ultima = p.modo === 'PISO' && p.filas[i + 1] && p.filas[i + 1].piso !== f.piso; // línea más marcada entre pisos
+    html += `<div class="pl-fila ${f.accion || ''} ${ultima ? 'pl-ult' : ''}" data-i="${i}">
+      <div><div class="pl-u">${esc(etiqueta(f))}</div>
+      ${f.accion === 'FUMIGO' && f.nombre ? `<div class="pl-det">Atendió ${esc(f.nombre.toUpperCase())}</div>` : ''}
+      ${antes[f.u] ? `<div class="pl-det pl-antes">La vez pasada: ${esc(String(antes[f.u]).toUpperCase())}</div>` : ''}
+      ${f.obs ? `<div class="pl-det pl-nota">${esc(f.obs.toUpperCase())}</div>` : ''}</div>
+      ${Object.entries(ACC).map(([k, a]) =>
+        `<button type="button" class="pl-op ${k} ${f.accion === k ? 'elegido' : ''}" data-a="${k}" data-i="${i}" aria-label="${esc(etiqueta(f))}: ${a.texto}" aria-pressed="${f.accion === k}">${a.ico}</button>`).join('')}
+      <span class="pl-sep"><button type="button" class="pl-op pl-obs ${f.obs ? 'elegido' : ''}" data-obs="${i}" aria-label="${esc(etiqueta(f))}: ${f.obs ? 'cambiar' : 'agregar'} observación">${ico.nota}</button></span>
     </div>`;
   });
-  html += `<div class="pl-fin">
-      <button type="button" class="btn" data-cambiar="1">Cambiar pisos / unidades</button>
-      <button type="button" class="btn verde grande" data-terminar="1">✓ Terminar planilla</button>
-    </div></div>`;
+  const falta = cuenta(p).falta;
+  html += `<button type="button" class="pl-cambiar" data-cambiar="1">Cambiar pisos o unidades</button></div>
+    <div class="pl-pie"><div class="pl-ancho"><button type="button" class="btn primario grande ${falta ? 'falta' : ''}" data-terminar="1">Terminar planilla</button></div></div>`;
   return html;
 }
 
@@ -284,6 +287,7 @@ function redibujarFila(el, i) {
   const tmp = document.createElement('div');
   tmp.innerHTML = htmlLista();
   $('.pl-cuenta', el).replaceWith($('.pl-cuenta', tmp));
+  $('.pl-pie', el).replaceWith($('.pl-pie', tmp));
   $(`.pl-fila[data-i="${i}"]`, el).replaceWith($(`.pl-fila[data-i="${i}"]`, tmp));
   el.scrollTop = y;
 }
@@ -301,7 +305,7 @@ async function pedirNombre(f) {
         autocomplete="off" autocapitalize="characters" style="text-transform:uppercase">`,
     volver: true,
     botones: [{
-      texto: '✓ Fumigó', clase: 'verde',
+      texto: 'Fumigó', clase: 'primario',
       validar: (raiz) => {
         const v = $('#pl-nombre', raiz).value.trim();
         if (!v) { aviso('Escribí el nombre de quien atendió', 'error'); return false; }
@@ -365,7 +369,7 @@ async function terminar() {
   guardar();
   const envioEnCurso = mandarPlanilla(t, envio); // celular: a la cola (sin esperar); General: al servidor (avisa sola)
   salir(true);
-  if (!(envioEnCurso instanceof Promise)) aviso('Planilla guardada ✓', 'ok');
+  if (!(envioEnCurso instanceof Promise)) aviso('Planilla guardada', 'ok');
 }
 
 /** Cuándo quedó completa la planilla (todos los deptos marcados), en ms; 0 si no está completa. */
