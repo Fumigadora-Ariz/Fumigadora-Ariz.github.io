@@ -131,20 +131,50 @@ function dibujar() {
 
 // ---------- Paso 1: cómo es el edificio ----------
 
+/**
+ * "Usar la misma", si el edificio ya tuvo planilla. En la General la planilla abre sin esperar al servidor: mientras
+ * la de la vez pasada viene en camino, planillaPrevia() da { buscando } y, si no se pudo traer, { fallo }
+ * (en la app de operarios ya está en el celular: nunca pasa).
+ */
+function htmlVezPasada() {
+  const previa = planillaPrevia(abierta.t.id), caja = (x) => `<div class="pl-caja pl-previa">${x}</div>`;
+  if (previa && previa.modo) {
+    return caja(`<p>La vez pasada (${esc(fechaCorta(previa.fecha))}) fue:<br><strong>${esc(forma(previa))}</strong></p>
+      <button type="button" class="btn primario grande" data-previa="1">Usar la misma</button>`) + '<h3>O armala distinta:</h3>';
+  }
+  if (previa && previa.fallo) {
+    return caja(`<p>No se pudo buscar la planilla de la vez pasada.</p>
+      <button type="button" class="btn" data-buscar-previa="1">Probar de nuevo</button>`);
+  }
+  if (previa && previa.buscando) { abierta.buscaba = true; return caja('<p class="pl-ayuda">Buscando la planilla de la vez pasada…</p>'); }
+  // Se buscó a la vista y no hay: se dice (y el recuadro no desaparece justo cuando se está por tocar algo).
+  return abierta.buscaba ? caja('<p class="pl-ayuda">Este edificio todavía no tiene una planilla anterior.</p>') : '';
+}
+
+/** Llegó (o cambió) la planilla de la vez pasada con la pantalla abierta: se muestra sin mover lo demás. */
+window.addEventListener('planilla-previa', (e) => {
+  if (!abierta || abierta.t.id !== e.detail) return;
+  const { t, p } = abierta, el = $('#planilla'), previa = planillaPrevia(t.id);
+  if (p.paso !== 'lista') { abierta.llegoEn = Date.now(); $('#pl-vez-pasada', el).innerHTML = htmlVezPasada(); return; }
+  if (!previa || !previa.modo) return;
+  // Ya la estaba llenando: se completan los nombres de la vez pasada donde faltan, sin tocar lo marcado.
+  p.filas.forEach((f) => {
+    if (!f.previo && (f.esLocal || previa.modo === p.modo)) f.previo = (previa.nombres || {})[f.u] || '';
+    if (f.esLocal && !f.localPrevio) f.localPrevio = (previa.nombresLocales || {})[f.u] || '';
+  });
+  const y = el.scrollTop;
+  guardar(); dibujar();
+  el.scrollTop = y;
+});
+
 function htmlArmar() {
   const { t, p } = abierta;
-  const previa = planillaPrevia(t.id);
   const stepper = (campo, valor, texto) => `<div class="pl-caja"><span>${texto}</span>
     <div class="pl-stepper"><button type="button" class="btn" data-menos="${campo}" aria-label="Menos">−</button>
     <strong>${valor}</strong><button type="button" class="btn" data-mas="${campo}" aria-label="Más">+</button></div></div>`;
   let html = `<header class="pl-cab"><div class="pl-ancho pl-tit"><button type="button" class="btn-icono" data-salir="1" aria-label="Volver">${ico.atras}</button>
     <h2>${esDesrat() ? 'Planilla de desratización' : 'Planilla de control'}</h2></div></header><div class="pl-cuerpo">
-    <p class="pl-dir dir">${esc(lugar())}</p>`;
-  if (previa && previa.modo) {
-    html += `<div class="pl-caja pl-previa"><p>La vez pasada (${esc(fechaCorta(previa.fecha))}) fue:<br><strong>${esc(forma(previa))}</strong></p>
-      <button type="button" class="btn primario grande" data-previa="1">Usar la misma</button></div>
-      <h3>O armala distinta:</h3>`;
-  }
+    <p class="pl-dir dir">${esc(lugar())}</p><div id="pl-vez-pasada">${htmlVezPasada()}</div>`;
   html += `<h3>¿Cómo están numerados los departamentos?</h3>
     <div class="pl-modos">
       <button type="button" class="btn ${p.modo === 'PISO' ? 'primario' : ''}" data-modo="PISO">Por piso y letra<small>Ej.: 3° B</small></button>
@@ -193,6 +223,8 @@ function conectarArmar(el) {
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.salir) return salir(false);
+    if (b.dataset.previa && Date.now() - (abierta.llegoEn || 0) < 500) return; // recién apareció bajo el dedo: era para otro botón
+    if (b.dataset.buscarPrevia) { window.dispatchEvent(new CustomEvent('buscar-previa', { detail: t })); return; }
     if (b.dataset.empezar && p.hayLocales === undefined) {
       aviso('Contestá si el edificio tiene locales', 'error');
       $('#pl-locales', el).scrollIntoView({ block: 'center', behavior: 'smooth' });

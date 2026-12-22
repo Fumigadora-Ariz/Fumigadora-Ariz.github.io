@@ -250,4 +250,11 @@ export const NOVEDADES = [
       ],
     },
   },
+  {
+    id: '2026-12-22i',
+    cambios: [
+      'Planilla: ahora abre al instante. Antes esperaba unos segundos al servidor cada vez que la tocabas.',
+      '"Usar la misma" sale solo si ese edificio ya tuvo una planilla hecha en la app. Si no se pudo buscar por falta de señal, ahora te avisa y podés tocar "Probar de nuevo".',
+    ],
+  },
 ];

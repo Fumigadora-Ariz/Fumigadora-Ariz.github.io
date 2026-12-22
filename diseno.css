@@ -147,6 +147,13 @@ button.dato { width: 100%; text-align: left; background: none; border-width: 0 0
 .dialogo .btn.volver { width: 100%; margin-top: .3rem; border-color: transparent; background: none; color: var(--suave); font-weight: 500; }
 .dialogo input:not([type=checkbox]):not([type=radio]), .dialogo textarea, .dialogo select { width: 100%; min-height: 3.4rem; border: 1.5px solid var(--marca); border-radius: 12px; padding: .6rem .85rem; font-size: 1.1rem; background: var(--hoja); }
 .dialogo textarea { min-height: 6rem; }
+/* "Darío te cambió tareas": un renglón por tarea, con lo de antes y lo de ahora. */
+.cambios { margin: .5rem 0 0; }
+.cambio { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: .6rem; text-align: left; font: inherit; color: var(--tinta); background: none; border: 0; border-top: 1px solid var(--linea); padding: .85rem 0; }
+button.cambio { cursor: pointer; } .cambio .ico { width: 18px; height: 18px; flex: none; color: var(--punto); }
+.cambio small { color: var(--suave); font-size: .92rem; } .cambio .dir { font-size: 1.12rem; }
+.cambio-r { display: block; color: var(--suave); line-height: 1.35; margin-top: .2rem; overflow-wrap: anywhere; } .cambio-r strong { color: var(--tinta); font-weight: 600; }
+.marca-cambio { display: inline-block; background: var(--sol); color: var(--tinta); font-weight: 600; font-size: .82rem; line-height: 1; border-radius: 99px; padding: .24rem .55rem; margin-right: .4rem; }
 ul.novedades { padding-left: 1.1rem; margin: .5rem 0 0; } ul.novedades li { margin: .5rem 0; line-height: 1.35; }
 .lista-obs { padding-left: 1.1rem; margin: .4rem 0; } .lista-obs li { margin: .35rem 0; }
 .fotos-aviso { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin: .6rem 0; }
@@ -201,7 +208,7 @@ body.con-planilla { overflow: hidden; }
 .pl-cuerpo h3 { font-weight: 600; font-size: 1.05rem; margin: 1.3rem 0 .6rem; }
 .pl-caja { background: var(--hoja); border-radius: 18px; padding: 1rem; margin-top: .7rem; box-shadow: 0 1px 2px rgba(16, 36, 62, .07), 0 6px 18px rgba(16, 36, 62, .08); }
 .pl-caja > p { margin: 0 0 .7rem; } .pl-caja > span { display: block; font-weight: 600; margin-bottom: .6rem; }
-.pl-ayuda { color: var(--suave); font-size: .95rem; }
+.pl-ayuda { color: var(--suave); font-size: .95rem; } .pl-previa > p:last-child { margin-bottom: 0; }
 .pl-modos { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
 .pl-modos .btn { flex-direction: column; min-height: 4.6rem; gap: .15rem; }
 .pl-modos small { font-weight: 400; opacity: .85; }

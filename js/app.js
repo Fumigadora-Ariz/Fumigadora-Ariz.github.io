@@ -668,6 +668,7 @@ function dibujarDia() {
   const lista = estado.tareasMes.filter((t) => t.fecha === dia &&
     t.estado !== 'BORRADA' && t.estado !== 'PASADA' && (estado.filtroOp === 'TODOS' || t.operarioId === estado.filtroOp));
   const cont = $('#lista-dia');
+  traerPreviasMias(lista);
   let html = '';
   if (estado.resaltar && lista.some((t) => t.id === estado.resaltar)) estado.abiertas.agenda = estado.resaltar;
   if (!lista.length) {
@@ -1202,13 +1203,7 @@ function conectarAcciones(raiz, recargar) {
     if (acc === 'obsprev') return verObsPrevias(t);
     if (acc === 'planilla') {
       // Al armar la planilla cuenta como "Comencé la tarea" (evento 'planilla-armada'); solo abrirla, no.
-      cargando(true);
-      await esperar(t.id, 15000);
-      await traerPlanillaPrevia(t.id);
-      cargando(false);
-      await abrirPlanilla(t);
-      redibujarListas();
-      return;
+      return abrirPlanillaMia(t);
     }
     if (acc === 'pdf') {
       cargando(true);
@@ -1360,9 +1355,7 @@ async function preguntarCompletar(t) {
     });
     if (!r) return null;
     if (r === 'hacer') {
-      cargando(true); await esperar(t.id, 15000); await traerPlanillaPrevia(t.id); cargando(false);
-      await abrirPlanilla(t);
-      redibujarListas();
+      await abrirPlanillaMia(t);
       return null;
     }
   }
@@ -1598,13 +1591,21 @@ async function vistaMisTrabajos() {
   } finally { cargando(false); }
 }
 
-/** Mis trabajos: la última planilla de cada edificio de hoy (para "N observaciones de la última planilla"). */
+/** Abre la planilla al instante; la de la vez pasada ("Usar la misma") se busca o se renueva por detrás. */
+async function abrirPlanillaMia(t) {
+  traerPlanillaPrevia(t);
+  await abrirPlanilla(t);
+  redibujarListas();
+}
+
+/** La última planilla de cada edificio de hoy: para "Usar la misma" y "N observaciones de la última planilla". */
 const previasPedidas = new Set();
 function traerPreviasMias(lista) {
-  const faltan = lista.filter((t) => t.estado === 'PENDIENTE' && llevaPlanilla(t) && t.fecha <= hoy() && !previasPedidas.has(t.id));
+  const clave = (t) => [t.id, t.clienteId, t.direccion].join('|'); // si le cambian el cliente, se pide de nuevo
+  const faltan = lista.filter((t) => t.operarioId === DUENO && t.estado === 'PENDIENTE' && llevaPlanilla(t) && t.fecha <= hoy() && !previasPedidas.has(clave(t)));
   if (!faltan.length) return;
-  faltan.forEach((t) => previasPedidas.add(t.id));
-  Promise.all(faltan.map((t) => traerPlanillaPrevia(t.id))).then(() => {
+  faltan.forEach((t) => previasPedidas.add(clave(t)));
+  Promise.all(faltan.map(traerPlanillaPrevia)).then(() => {
     if (faltan.some((t) => ((planillaPrevia(t.id) || {}).obs || []).length)) redibujarListas();
   });
 }
