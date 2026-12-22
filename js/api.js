@@ -29,26 +29,49 @@ export function borrarSesion() {
 const PREFIJO_MEMORIA = 'fa.mem:';
 const claveMemoria = (accion, datos) => PREFIJO_MEMORIA + accion + JSON.stringify(datos || {});
 
-/** Lo último guardado para ese pedido, o null. */
+/** Lo último guardado para ese pedido (con los cambios que todavía se están mandando), o null. */
 export function memoria(accion, datos = {}) {
-  try { return JSON.parse(localStorage.getItem(claveMemoria(accion, datos)) || 'null'); } catch { return null; }
+  try { return conPendientes(accion, datos, JSON.parse(localStorage.getItem(claveMemoria(accion, datos)) || 'null')); } catch { return null; }
+}
+
+/** Guarda en el equipo. Si no hay lugar, borra lo más viejo que se guardó para mostrar rápido. */
+export function escribir(clave, texto) {
+  for (;;) {
+    try { localStorage.setItem(clave, texto); return true; } catch { if (!borrarLoMasViejo(clave)) return false; }
+  }
+}
+const FIJAS = () => [CLAVE_EN, claveMemoria('inicio')];
+function borrarLoMasViejo(menosEsta) {
+  const en = leerEn();
+  const k = Object.keys(localStorage).filter((x) => x.startsWith(PREFIJO_MEMORIA) && x !== menosEsta && !FIJAS().includes(x))
+    .sort((a, b) => (en[a] || 0) - (en[b] || 0))[0];
+  if (k) localStorage.removeItem(k);
+  return !!k;
+}
+/** Listas de días que ya no se miran (cada día se guarda una nueva): se borran a los 10 días. */
+export function limpiarMemoriaVieja() {
+  const en = leerEn(), limite = Date.now() - 10 * 86400000;
+  Object.keys(en).filter((k) => en[k] < limite).forEach((k) => { localStorage.removeItem(k); delete en[k]; });
+  escribir(CLAVE_EN, JSON.stringify(en));
 }
 
 /** Cambia lo guardado para ese pedido (p. ej. después de un cambio hecho al instante en la pantalla). */
 export function guardarMemoria(accion, datos, valor) {
-  try { localStorage.setItem(claveMemoria(accion, datos), JSON.stringify(valor)); } catch { /* lleno: no pasa nada */ }
+  escribir(claveMemoria(accion, datos), JSON.stringify(valor));
 }
-
-/**
- * Después de crear o editar una tarea: la pone (o la mueve) en todas las listas de tareas guardadas
- * donde corresponde, para que se vea al instante sin volver a pedir todo.
- */
-export function meterTareaEnMemoria(tarea) { cambiarEnListasGuardadas(tarea.id, tarea); }
 
 /** ¿Esa tarea va en la lista pedida con esos filtros? */
 function entraEn(datos, t) {
   return (!datos.operarioId || datos.operarioId === t.operarioId)
-    && (!datos.desde || t.fecha >= datos.desde) && (!datos.hasta || t.fecha <= datos.hasta);
+    && (!datos.desde || t.fecha >= datos.desde) && (!datos.hasta || t.fecha <= datos.hasta)
+    && !(datos.sinBorradas && t.estado === 'BORRADA');
+}
+/** Pone, cambia o saca (t = null) una tarea de esa lista, sin moverla de lugar. */
+function ponerEn(tareas, datos, id, t) {
+  const i = tareas.findIndex((x) => x.id === id), va = !!t && entraEn(datos, t);
+  if (i >= 0 && va) tareas[i] = t;
+  else if (i >= 0) tareas.splice(i, 1);
+  else if (va) tareas.push(t);
 }
 
 /** Pone/mueve (o quita, si tarea es null) una tarea en todas las listas guardadas. */
@@ -59,35 +82,54 @@ function cambiarEnListasGuardadas(id, tarea) {
       const datos = JSON.parse(k.slice(prefijo.length) || '{}');
       const guardado = JSON.parse(localStorage.getItem(k));
       if (!guardado || !Array.isArray(guardado.tareas)) return;
-      guardado.tareas = guardado.tareas.filter((x) => x.id !== id);
-      if (tarea && entraEn(datos, tarea)) guardado.tareas.push(tarea);
-      localStorage.setItem(k, JSON.stringify(guardado));
+      ponerEn(guardado.tareas, datos, id, tarea);
+      if (!escribir(k, JSON.stringify(guardado))) localStorage.removeItem(k); // mejor nada que algo viejo
     } catch { /* se ignora: la lista nueva llega igual por detrás */ }
   });
 }
 
-// ---------- Tareas que se están enviando ("Guardando…") ----------
-// Se muestran al instante; mientras el servidor no confirma, se agregan a toda lista que llegue.
-const enviando = new Map();
-export function tareaEnviando(t) { enviando.set(t.id, t); cambiarEnListasGuardadas(t.id, t); }
-/** Tarea que se está borrando: deja de verse ya (si falla, tareaEnviada la devuelve). */
-export function tareaQuitando(id) { enviando.set(id, null); cambiarEnListasGuardadas(id, null); }
-/** El servidor confirmó (real = la tarea guardada) o se descartó (real = como estaba antes, o null). */
-export function tareaEnviada(id, real) { enviando.delete(id); cambiarEnListasGuardadas(id, real || null); }
+// ---------- Cambios que se están mandando (envios.js) ----------
+// Se ven al instante: mientras el servidor no confirma, se ponen encima de toda lista (guardada o recién llegada).
+let enviando = new Map(); // id -> cómo queda la tarea (null = se borra)
+let cobrando = new Set(); // ids marcados como cobrados
+export function fijarEnviando(tareas, cobros) { enviando = tareas; cobrando = cobros; }
+
+/** Esa respuesta con los cambios que todavía no llegaron al servidor. */
+export function conPendientes(accion, datos, r) {
+  if (accion === 'tareas.listar' && r && Array.isArray(r.tareas)) {
+    r.tareas.forEach((t) => { delete t._guardando; }); // marca que dejaba guardada la versión anterior
+    enviando.forEach((t, id) => ponerEn(r.tareas, datos || {}, id, t));
+  }
+  if (accion === 'tareas.pendientesDePago' && Array.isArray(r) && cobrando.size) return r.filter((t) => !cobrando.has(t.id));
+  return r;
+}
+
+/** El servidor ya la tiene así (null = no va más en las listas): se cambia en lo guardado. */
+const recientes = new Map(); // id -> { en, real }
+export function tareaEnviada(id, real) {
+  recientes.set(id, { en: performance.now(), real: real || null });
+  cambiarEnListasGuardadas(id, real || null);
+}
+
+/** No se pudo guardar: en las listas guardadas vuelve como estaba (lo que diga el servidor vale más). */
+export function tareaComoEstaba(id, t) { recientes.delete(id); cambiarEnListasGuardadas(id, t || null); }
 
 /** Igual que llamar(), pero además guarda la respuesta para la próxima vez. */
 export async function llamarYGuardar(accion, datos = {}) {
+  const t0 = performance.now();
   const r = await llamar(accion, datos);
-  if (accion === 'tareas.listar' && r && Array.isArray(r.tareas) && enviando.size) {
-    enviando.forEach((t, id) => {
-      r.tareas = r.tareas.filter((x) => x.id !== id);
-      if (t && entraEn(datos, t)) r.tareas.push(t);
+  if (accion === 'tareas.listar' && r && Array.isArray(r.tareas)) {
+    // Una lista pedida antes de que se guardara un cambio puede venir sin ese cambio: vale el cambio.
+    recientes.forEach((x, id) => {
+      if (x.en > t0) ponerEn(r.tareas, datos, id, x.real);
+      else if (t0 - x.en > 300000) recientes.delete(id);
     });
   }
-  try { localStorage.setItem(claveMemoria(accion, datos), JSON.stringify(r)); } catch { /* lleno: no pasa nada */ }
-  anotarEn(claveMemoria(accion, datos), Date.now());
+  const clave = claveMemoria(accion, datos);
+  if (!escribir(clave, JSON.stringify(r))) localStorage.removeItem(clave);
+  anotarEn(clave, Date.now());
   if (SEGUIR.includes(accion)) seguirAlDia(accion, datos);
-  return r;
+  return conPendientes(accion, datos, r);
 }
 
 // ---------- Al día en segundo plano (19/12/2026) ----------
@@ -177,23 +219,32 @@ export function tiemposServidor() {
   } catch { return null; }
 }
 
+// Cuánto se espera una respuesta. Si se corta la señal puede no volver nunca, aunque el servidor lo haya hecho.
+const LIMITE_MS = 45000, LIMITE_LARGO_MS = 150000; // largo: fotos, PDF, Excel
+const LARGAS = ['tareas.planilla', 'planillas.regenerarPdf', 'tareas.verFotos', 'avisos.fotos', 'clientes.refrescar', 'sesion.iniciar', 'push.probar'];
+
 export async function llamar(accion, datos = {}, { sinAuth = false } = {}) {
   const s = sesionGuardada();
   const auth = sinAuth || !s ? {} : { sesionId: s.sesionId, sesion: s.sesion };
   const t0 = performance.now();
-  let r;
+  const body = JSON.stringify({ accion, datos, auth });
+  const corte = new AbortController();
+  const reloj = setTimeout(() => corte.abort(), LARGAS.includes(accion) || body.length > 200000 ? LIMITE_LARGO_MS : LIMITE_MS);
+  let texto;
   try {
     // text/plain evita el "preflight" de CORS con Apps Script.
-    r = await fetch(CONFIG.backend, {
+    const r = await fetch(CONFIG.backend, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ accion, datos, auth }),
+      body, signal: corte.signal,
     });
+    texto = await r.text();
   } catch {
+    if (corte.signal.aborted) throw new ErrorApi('SIN_RESPUESTA', 'El servidor no contestó. Revisá la señal y probá de nuevo.');
     throw new ErrorApi('SIN_CONEXION', 'No hay conexión. Revisá el wifi o los datos.');
-  }
+  } finally { clearTimeout(reloj); }
   let j;
-  try { j = await r.json(); } catch { throw new ErrorApi('ERROR', 'El servidor respondió algo inesperado. Probá de nuevo.'); }
+  try { j = JSON.parse(texto); } catch { throw new ErrorApi('RARO', 'El servidor respondió algo inesperado. Probá de nuevo.'); }
   anotarTiempo(performance.now() - t0);
   if (!j.ok) {
     if (j.codigo === 'SESION_VENCIDA') {
@@ -204,3 +255,5 @@ export async function llamar(accion, datos = {}, { sinAuth = false } = {}) {
   }
   return j.resultado;
 }
+/** Errores que son de la señal (no de lo que se pidió). */
+export const esDeSenal = (e) => ['SIN_CONEXION', 'SIN_RESPUESTA', 'RARO'].includes(e && e.codigo);

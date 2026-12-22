@@ -1,7 +1,8 @@
 // App "Fumigadora Ariz General" (dueño).
 import { CONFIG } from './config.js';
 import { traerDelFondo } from './api.js';
-import { llamar, llamarYGuardar, memoria, guardarMemoria, tareaEnviando, tareaEnviada, tareaQuitando, tiemposServidor, sesionGuardada, guardarSesion, borrarSesion, eventos, ErrorApi } from './api.js';
+import { llamar, llamarYGuardar, memoria, guardarMemoria, conPendientes, limpiarMemoriaVieja, tareaEnviada, tiemposServidor, sesionGuardada, guardarSesion, borrarSesion, eventos, esDeSenal, ErrorApi } from './api.js';
+import { encolar, alEnviar, empezar, parar, vaciar, esperar, sinSenal, cuantosFaltan } from './envios.js';
 import { bloqueoDisponible, bloqueoConfigurado, configurarBloqueo, desbloquear, olvidarBloqueo } from './bloqueo.js';
 import {
   esc, $, $$, iso, hoy, deIso, sumarDias, fechaLinda, fechaCorta, diaCorto, fechaDeHoy, saludo, nombreMes, plata, horaDe, normalizar,
@@ -78,6 +79,7 @@ if ('serviceWorker' in navigator && !ES_LOCAL) {
 }
 
 eventos.addEventListener('sesion-vencida', () => {
+  parar(); // lo que falta mandar queda anotado y sale cuando vuelva a entrar
   aviso('La sesión venció. Volvé a entrar con tu cuenta de Google.', 'error');
   mostrarPantalla('entrar');
   prepararGoogle();
@@ -209,7 +211,9 @@ async function pedirBloqueo() {
   const salir = $('#btn-salir-bloqueo');
   salir.classList.remove('oculto');
   salir.onclick = async () => {
-    if (await confirmar('¿Salir de la cuenta en este equipo?', 'Después vas a tener que entrar de nuevo con Google.')) cerrarSesionLocal();
+    const n = cuantosFaltan();
+    const pierde = n ? ` Ojo: ${n === 1 ? 'hay 1 cambio sin mandar que se pierde' : `hay ${n} cambios sin mandar que se pierden`}.` : '';
+    if (await confirmar('¿Salir de la cuenta en este equipo?', 'Después vas a tener que entrar de nuevo con Google.' + pierde)) cerrarSesionLocal();
   };
 
   if (ES_LOCAL && localStorage.getItem('fa.sinbloqueo') === '1') return entrarALaApp();
@@ -251,6 +255,7 @@ function cerrarSesionLocal() {
   // Cierra también la sesión en el servidor (si no hay internet, igual sale en este equipo).
   const s = sesionGuardada();
   if (s && s.sesionId) llamar('sesiones.revocar', { id: s.sesionId }).catch(() => {});
+  vaciar();
   borrarSesion();
   olvidarBloqueo();
   location.hash = '';
@@ -261,6 +266,7 @@ function cerrarSesionLocal() {
 // ---------- App ----------
 
 let appIniciada = false;
+const alEntrar = []; // lo que espera a que la app esté desbloqueada
 /** Después de cada actualización, una sola vez: "Se actualizó la app" con lo nuevo. */
 const K_NOVEDADES = 'fa.novedadesVistas';
 async function mostrarNovedades() {
@@ -285,8 +291,10 @@ async function entrarALaApp() {
   // La app quedó abierta de ayer y se desbloquea hoy: Agenda y Mis trabajos pasan al día de hoy.
   if (estado.hoyVisto !== hoy()) { estado.hoyVisto = hoy(); estado.diaElegido = hoy(); estado.misDia = hoy(); estado.mesVisto = null; }
   mostrarPantalla('app');
+  alEntrar.splice(0).forEach((ok) => ok());
   if (!appIniciada) {
     appIniciada = true;
+    limpiarMemoriaVieja();
     window.addEventListener('hashchange', mostrarRuta);
     $('#btn-actualizar').onclick = async () => { await refrescarInicio(true); mostrarRuta(); };
     $('#btn-campanita').onclick = abrirCampanita;
@@ -311,6 +319,7 @@ async function entrarALaApp() {
   }
   if (!location.hash) location.hash = '#/agenda';
   else mostrarRuta();
+  empezar(); // lo que quedó sin mandar
   setTimeout(precargarTodo, 2500);
 }
 
@@ -348,8 +357,17 @@ async function refrescarInicio(conAviso) {
     }
     if (conAviso) aviso('Actualizado', 'ok');
   } catch (e) {
-    if (e.codigo !== 'SESION_VENCIDA') aviso(e.message, 'error');
+    // Se actualiza sola cada minuto: si falla por la señal no se molesta (solo si tocaste Actualizar o no hay nada para mostrar).
+    if (e.codigo !== 'SESION_VENCIDA' && (conAviso || !estado.operarios.length)) aviso(e.message, 'error');
   }
+}
+
+/** La lista nueva no llegó, pero se está viendo la guardada: se avisa sin alarmar y no a cada rato. */
+let avisadoSenal = 0;
+function avisarSinSenal() {
+  if (Date.now() - avisadoSenal < 120000) return;
+  avisadoSenal = Date.now();
+  aviso('Sin señal: estás viendo lo último guardado.');
 }
 
 async function asegurarClientes(version) {
@@ -494,6 +512,7 @@ async function vistaAgenda() {
     estado.tareasMes = r.tareas;
   } catch (e) {
     if (turno !== estado.turno) return;
+    if (previo && esDeSenal(e)) { avisarSinSenal(); return; }
     aviso(e.message, 'error');
   } finally { cargando(false); }
   dibujarGrilla(inicioGrilla, m.getMonth());
@@ -626,6 +645,7 @@ function mandarOrden(clave) {
   delete ORDEN_PEND[clave];
   ordenEnviando = ordenEnviando.then(async () => {
     try {
+      await esperar(); // primero, lo que falta mandar (una tarea recién creada, por ejemplo)
       const r = await llamar('tareas.ordenar', { ids: p.ids });
       (r.tareas || []).forEach((n) => tareaEnviada(n.id, n));
     } catch (e) {
@@ -740,7 +760,7 @@ async function buscarTareas() {
     try {
       const r = await llamar('tareas.listar', { desde: b.desde, hasta: b.hasta });
       if (turno !== turnoBusca) return;
-      b.lista = r.tareas; b.clave = clave; b.traidaEn = Date.now();
+      b.lista = conPendientes('tareas.listar', { desde: b.desde, hasta: b.hasta }, r).tareas; b.clave = clave; b.traidaEn = Date.now();
     } catch (e) {
       if (turno !== turnoBusca) return;
       if ($('#b-res')) $('#b-res').innerHTML = `<p class="ayuda">No se pudo buscar: ${esc(e.message)}</p>`;
@@ -874,15 +894,17 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
 
   // Estado, en palabras.
   let est = '';
-  if (t._guardando) est = 'Guardando…';
-  else if (hecha) est = `<span class="bien">Hecha${t.hechaEn ? ' a las ' + esc(horaDe(t.hechaEn)) : ''}</span>`;
+  if (hecha) est = `<span class="bien">Hecha${t.hechaEn ? ' a las ' + esc(horaDe(t.hechaEn)) : ''}</span>`;
   else if (pasada) est = `Pasada al ${esc(ddmm(t.pasadaA))}`;
   else if (t.estado === 'BORRADA') est = 'Borrada';
   else if (noRealizada) est = mal('No realizada');
   else if (atrasada) est = mal('Atrasada');
 
+  // Cambio que todavía no llegó al servidor: la tarea ya se ve como queda.
+  const falta = t._guardando ? (sinSenal() ? 'Sin mandar' : 'Guardando…') : '';
+
   // Renglón cerrado: el estado primero y después qué es.
-  const linea = est ? [est] : [];
+  const linea = [est, falta].filter(Boolean);
   if (!hecha) linea.push(TIPOS[t.tipo]);
   if (enCurso) linea.push('En curso desde ' + esc(horaDe(t.comenzadaEn)));
   else if (!hecha) {
@@ -901,6 +923,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
 
   // Adentro: los datos.
   const datos = [];
+  if (falta && sinSenal()) datos.push(dato(ico.antes, 'Guardado en este equipo, se manda solo cuando vuelva la señal'));
   if (corrida) datos.push(dato(ico.pasar, `Tarea del ${esc(fechaCorta(corrida))} corrida al ${esc(fechaCorta(t.fecha))}`));
   if (pasada) {
     // "Tarea del 16/12 pasada al 18/12" y, si la volvieron a pasar, dónde quedó al final.
@@ -936,6 +959,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
   // Aviso entregado: en mano o con fotos (un solo link: la carpeta del aviso con todas sus fotos).
   if (hecha && t.tipo === 'AVISO') {
     if (t.entregaAviso !== 'FOTO') datos.push(dato(ico.si, 'Aviso entregado en mano'));
+    else if (falta && !idsAviso.length) datos.push(dato(ico.foto, 'Aviso entregado, las fotos se están mandando'));
     else {
       const url = t.fotosCarpetaId ? `https://drive.google.com/drive/folders/${encodeURIComponent(t.fotosCarpetaId)}`
         : `https://drive.google.com/file/d/${encodeURIComponent(idsAviso[0] || '')}/view`;
@@ -954,13 +978,13 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
   else if (faltaPlanilla) datos.push(dato(ico.planilla, mal('Faltó la planilla')));
 
   // Botones. Mis trabajos = operarios: observación y fotos en TODAS las tareas, durante (fumigación y tanque: después de "Comencé") y después.
-  const mio = t.operarioId === DUENO && conDueno && !soloVer && !t._guardando;
+  const mio = t.operarioId === DUENO && conDueno && !soloVer;
   const activa = hecha || enCurso || (t.estado === 'PENDIENTE' && !llevaInicio(t) && t.fecha <= hoy());
   const boton = (acc, texto, cl = 'primario fuerte') => `<button type="button" class="btn ${cl}" data-acc="${acc}" data-id="${t.id}">${texto}</button>`;
   const chico = (acc, icono, texto, cl = '') => `<button type="button" class="${cl}" data-acc="${acc}" data-id="${t.id}">${icono}${texto}</button>`;
   const fuertes = [], chicos = [];
   let avisoPlanilla = '', faltaArmar = false;
-  if (!soloVer && !t._guardando) {
+  if (!soloVer) {
     if (mio && activa && fotosT.length < FOTOS_TAREA_MAX) chicos.push(chico('fotos', ico.foto, 'Foto'));
     if (mio && activa) chicos.push(chico('obs', ico.lapiz, 'Observación'));
     if (t.estado === 'PENDIENTE') {
@@ -993,10 +1017,10 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
       <button type="button" class="btn" data-mov="-1" data-id="${t.id}" ${mov.subir ? '' : 'disabled'}>${ico.subir}Subir</button>
       <button type="button" class="btn" data-mov="1" data-id="${t.id}" ${mov.bajar ? '' : 'disabled'}>${ico.bajar}Bajar</button></div>` : '';
   const hora = t.horario ? esc(t.horario) : t.rangoDesde ? `${esc(t.rangoDesde)}<small>a ${esc(t.rangoHasta)}</small>` : '<small>sin hora</small>';
-  const estLargo = hecha && t.comenzadaEn ? `${est} · Comenzó&nbsp;${esc(horaDe(t.comenzadaEn))}`
-    : enCurso ? [est, 'En curso desde las ' + esc(horaDe(t.comenzadaEn))].filter(Boolean).join(' · ') : est;
+  const estLargo = [est, hecha && t.comenzadaEn ? `Comenzó&nbsp;${esc(horaDe(t.comenzadaEn))}` : enCurso ? 'En curso desde las ' + esc(horaDe(t.comenzadaEn)) : '', falta]
+    .filter(Boolean).join(' · ');
   const dir = `<span class="dir">${esc(titulo || '(sin cliente)')}</span>`;
-  return `<article class="t ${t.estado} ${enCurso ? 'encurso' : ''} ${atrasada || noRealizada ? 'mal' : ''} ${t._guardando ? 'guardando' : ''} ${abierta === t.id ? 'abierta' : ''} ${clase}" data-tarjeta="${esc(t.id)}">
+  return `<article class="t ${t.estado} ${enCurso ? 'encurso' : ''} ${atrasada || noRealizada ? 'mal' : ''} ${abierta === t.id ? 'abierta' : ''} ${clase}" data-tarjeta="${esc(t.id)}">
     <div class="t-hora">${hora}</div><div class="t-riel"><i></i></div>
     <div class="t-cuerpo">
       <button type="button" class="t-fila" data-abrir="${esc(t.id)}" aria-expanded="false"><span>${dir}<span class="t-det">${linea.join('&nbsp;· ')}</span></span>${ico.abrir}</button>
@@ -1028,12 +1052,8 @@ async function observacionDueno(t) {
     botones: [{ texto: 'Guardar', clase: 'primario', validar: (d) => ({ obs: $('#f-obs', d).value.trim().toUpperCase() }) }],
   });
   if (!r || r.obs === (t.observaciones || '')) return;
-  // Al instante en la pantalla; se manda por detrás (si falla, se puede reintentar o deshacer).
-  let real = null;
-  await porDetras(t, [{ id: t.id, nueva: { ...t, observaciones: r.obs } }],
-    async () => { real = await llamar('tareas.observacion', { id: t.id, texto: r.obs }); },
+  porDetras(t, [{ id: t.id, nueva: { ...t, observaciones: r.obs } }], 'tareas.observacion', { id: t.id, texto: r.obs },
     r.obs ? 'Observación guardada' : 'Observación borrada', 'No se pudo guardar la observación');
-  if (real && real.id) { tareaEnviada(t.id, real); redibujarListas(); }
 }
 
 /** "PB-A" → "PB A", "3-B" → "3° B", "7" → "Unidad 7" (como en la planilla). */
@@ -1048,6 +1068,33 @@ async function verObsPrevias(t) {
   });
 }
 
+/**
+ * Dos botones para sumar fotos, igual que los operarios: la cámara (de a una) o la galería (una o varias).
+ * Van separados porque con uno solo el celular abre la galería y no ofrece la cámara (lo avisó Darío, 22/12/2026).
+ * En la PC queda solo el de elegir.
+ */
+const CON_CAMARA = matchMedia('(pointer: coarse)').matches;
+const botonesFotos = () => `<input type="file" data-fotos="camara" accept="image/*" capture="environment" hidden>
+  <input type="file" data-fotos="galeria" accept="image/*" multiple hidden>
+  <div class="par" data-sumar>${CON_CAMARA ? `<button type="button" class="btn" data-de="camara">${ico.foto}<span>Sacar foto</span></button>` : ''}
+    <button type="button" class="btn" data-de="galeria"><span>Elegir de la galería</span></button></div>`;
+/** alElegir(archivos). Devuelve una función para actualizar los botones según cuántas fotos hay y si entra otra. */
+function conectarFotos(d, alElegir) {
+  const caja = $('[data-sumar]', d);
+  $$('[data-de]', caja).forEach((b) => b.addEventListener('click', () => $(`input[data-fotos="${b.dataset.de}"]`, d).click()));
+  $$('input[data-fotos]', d).forEach((input) => input.addEventListener('change', () => {
+    const archivos = Array.from(input.files || []);
+    input.value = '';
+    if (archivos.length) alElegir(archivos);
+  }));
+  return (cuantas, lleno) => {
+    caja.style.display = lleno ? 'none' : '';
+    const camara = $('[data-de="camara"] span', caja), galeria = $('[data-de="galeria"] span', caja);
+    if (camara) camara.textContent = cuantas ? 'Sacar otra' : 'Sacar foto';
+    galeria.textContent = !CON_CAMARA ? (cuantas ? 'Agregar otra' : 'Elegir fotos') : cuantas ? 'De la galería' : 'Elegir de la galería';
+  };
+}
+
 async function agregarFotosDueno(t) {
   const libres = FOTOS_TAREA_MAX - fotosDeTarea(t).length;
   if (libres <= 0) { aviso(`Esta tarea ya tiene ${FOTOS_TAREA_MAX} fotos (es el máximo).`, 'error'); return; }
@@ -1055,32 +1102,27 @@ async function agregarFotosDueno(t) {
   const r = await dialogo({
     titulo: 'Agregar foto a la tarea',
     html: `<p>${esc(t.nombre || t.direccion || '')}</p><div class="campo">
-      <input type="file" id="fotos-t" accept="image/*" multiple hidden>
       <div id="fotos-t-lista"></div>
-      <button type="button" class="btn" id="fotos-t-sumar">Elegir o sacar fotos</button>
+      ${botonesFotos()}
       <p class="ayuda">Hasta ${libres} ${libres === 1 ? 'foto' : 'fotos'}. Cada una lleva una descripción corta (obligatoria).</p></div>`,
     volver: true,
     alAbrir: (d) => {
-      const input = $('#fotos-t', d), lista = $('#fotos-t-lista', d), sumar = $('#fotos-t-sumar', d);
+      const lista = $('#fotos-t-lista', d);
       const dibujar = () => {
         const textos = $$('textarea[data-desc]', lista).map((x) => x.value);
         lista.innerHTML = elegidas.map((f, i) => `<div class="foto-con-desc">
           <div class="foto-aviso" data-n="Foto ${i + 1}"><img src="${f.url}" alt="Foto ${i + 1}" onerror="this.remove()">
             <button type="button" class="quitar-foto" data-quitar="${i}" aria-label="Sacar foto ${i + 1}">${ico.no}</button></div>
           <textarea data-desc="${i}" maxlength="${DESC_FOTO_MAX}" rows="2" placeholder="¿De qué es la foto? Ej.: CAÑO ROTO EN EL SÓTANO">${esc(textos[i] || f.desc || '')}</textarea></div>`).join('');
-        sumar.hidden = elegidas.length >= libres;
-        sumar.textContent = elegidas.length ? 'Agregar otra' : 'Elegir o sacar fotos';
+        botones(elegidas.length, elegidas.length >= libres);
         $$('textarea[data-desc]', lista).forEach((x) => x.addEventListener('input', () => {
           x.value = x.value.toUpperCase(); elegidas[Number(x.dataset.desc)].desc = x.value;
         }));
       };
-      sumar.addEventListener('click', () => input.click());
-      input.addEventListener('change', () => {
-        let nuevas = Array.from(input.files || []);
+      const botones = conectarFotos(d, (nuevas) => {
         const lugar = libres - elegidas.length;
         if (nuevas.length > lugar) { aviso(`Se agregan las primeras ${lugar} (máximo ${FOTOS_TAREA_MAX} por tarea).`, 'error'); nuevas = nuevas.slice(0, lugar); }
         nuevas.forEach((archivo) => elegidas.push({ archivo, url: URL.createObjectURL(archivo), desc: '' }));
-        input.value = '';
         dibujar();
       });
       lista.addEventListener('click', (e) => {
@@ -1114,14 +1156,13 @@ async function agregarFotosDueno(t) {
         return;
       }
     }
-    const nueva = await llamar('tareas.fotos', { id: t.id, fotos });
-    tareaEnviada(t.id, nueva);
-    fotosBajadas.delete('T' + t.id);
-    aviso(fotos.length === 1 ? 'Foto guardada' : `${fotos.length} fotos guardadas`, 'ok');
+    const ahora = buscarTarea(t.id) || t; // pudo cambiar mientras elegía las fotos
+    const todas = [...fotosDeTarea(ahora), ...fotos.map((f) => ({ id: f.fotoId, desc: f.desc }))];
+    porDetras(ahora, [{ id: t.id, nueva: { ...ahora, fotosTarea: JSON.stringify(todas) } }], 'tareas.fotos', { id: t.id, fotos },
+      fotos.length === 1 ? 'Foto guardada' : `${fotos.length} fotos guardadas`, 'No se pudieron guardar las fotos');
   } catch (e) {
     aviso(e.message || 'No se pudieron guardar las fotos', 'error');
   } finally { cargando(false); }
-  redibujarListas();
 }
 
 /** Fumigación y limpieza de tanque llevan "Comencé la tarea" antes de "Finalizar tarea". */
@@ -1131,7 +1172,7 @@ function llevaInicio(t) { return t.tipo === 'FUMIGACION' || t.tipo === 'TANQUE';
 function comenzarTareaDueno(t, callado = false) {
   const d = new Date(); const z = (n) => String(n).padStart(2, '0');
   const en = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`;
-  return porDetras(t, [{ id: t.id, nueva: { ...t, comenzadaEn: en } }], () => llamar('tareas.comenzar', { id: t.id, en }),
+  return porDetras(t, [{ id: t.id, nueva: { ...t, comenzadaEn: en } }], 'tareas.comenzar', { id: t.id, en },
     callado ? '' : 'Tarea comenzada. Cuando termines tocá "Finalizar tarea".', 'No se pudo marcar como comenzada');
 }
 
@@ -1158,6 +1199,7 @@ function conectarAcciones(raiz, recargar) {
     if (acc === 'planilla') {
       // Al armar la planilla cuenta como "Comencé la tarea" (evento 'planilla-armada'); solo abrirla, no.
       cargando(true);
+      await esperar(t.id, 15000);
       await traerPlanillaPrevia(t.id);
       cargando(false);
       await abrirPlanilla(t);
@@ -1175,13 +1217,13 @@ function conectarAcciones(raiz, recargar) {
       redibujarListas();
       return;
     }
-    // Borrar, pasar y completar se ven al instante ("Guardando…") y se mandan por detrás.
+    // Borrar, pasar y completar se ven hechos al instante y se mandan por detrás (envios.js).
     if (acc === 'borrar') {
       const queEs = (t.titulo || t.nombre || t.direccion) + ' — ' + fechaCorta(t.fecha);
       const extra = t.estado === 'HECHA' ? ' Ya está hecha: se borra también lo que marcó el operario (cobro, aviso, planilla).'
         : t.estado === 'PASADA' ? ' Ya estaba pasada a otro día: la tarea nueva de ese día no se borra.' : '';
       if (!(await confirmar('¿Borrar esta tarea?', queEs + extra, 'Sí, borrar', 'No'))) return;
-      return porDetras(t, [{ id: t.id, nueva: null }], () => llamar('tareas.borrar', { id: t.id }), 'Tarea borrada', 'No se pudo borrar la tarea');
+      return porDetras(t, [{ id: t.id, nueva: null }], 'tareas.borrar', { id: t.id }, 'Tarea borrada', 'No se pudo borrar la tarea');
     }
     if (acc === 'pasar') {
       const fecha = await elegirFechaPasar(t);
@@ -1190,43 +1232,59 @@ function conectarAcciones(raiz, recargar) {
       return porDetras(t, [
         { id: t.id, nueva: { ...t, estado: 'PASADA', pasadaA: fecha } },
         { id: nuevaId, nueva: { ...t, id: nuevaId, fecha, estado: 'PENDIENTE', origenId: t.id, corridaDesde: t.corridaDesde || t.fecha, orden: null } },
-      ], () => llamar('tareas.pasar', { id: t.id, fecha, nuevaId }), 'Tarea pasada al ' + fechaCorta(fecha), 'No se pudo pasar la tarea');
+      ], 'tareas.pasar', { id: t.id, fecha, nuevaId }, 'Tarea pasada al ' + fechaCorta(fecha), 'No se pudo pasar la tarea');
     }
     if (acc === 'completar') {
       const datos = await preguntarCompletar(t);
       if (!datos) return;
       const { foto, fotos, ...resto } = datos;
-      return porDetras(t, [{ id: t.id, nueva: { ...t, ...resto, estado: 'HECHA', hechaEn: new Date().toISOString().slice(0, 19) } }],
-        () => llamar('tareas.completar', { id: t.id, ...datos }), 'Tarea completada', 'No se pudo marcar como completada');
+      return porDetras(t, [{ id: t.id, nueva: { ...t, ...resto, estado: 'HECHA' } }],
+        'tareas.completar', { id: t.id, ...datos }, 'Tarea completada', 'No se pudo marcar como completada');
     }
   });
 }
 
 /**
- * Muestra el cambio al instante (con "Guardando…") y lo manda al servidor por detrás.
+ * Muestra el cambio al instante y lo deja en la lista de lo que hay que mandar (envios.js).
  * cambios: [{ id, nueva }] — nueva = cómo queda la tarea (null = desaparece).
- * Si falla: Reintentar, o Deshacer (todo vuelve como estaba).
  */
-async function porDetras(original, cambios, llamada, textoOk, textoError) {
-  cambios.forEach((c) => (c.nueva ? tareaEnviando({ ...c.nueva, _guardando: true }) : tareaQuitando(c.id)));
-  redibujarListas();
-  try {
-    await llamada();
-    cambios.forEach((c) => tareaEnviada(c.id, c.nueva));
-    if (textoOk) aviso(textoOk, 'ok');
-    refrescarInicio();
-  } catch (e) {
-    const r = await dialogo({
-      titulo: textoError,
-      html: `<p>${esc(e.message)}</p><p class="ayuda">${esc(original.titulo || original.nombre || original.direccion || '')} — ${esc(fechaCorta(original.fecha))}</p>`,
-      botones: [{ texto: 'Deshacer', valor: 'no' }, { texto: 'Reintentar', valor: 'si', clase: 'primario' }],
-    });
-    if (r === 'si') return porDetras(original, cambios, llamada, textoOk, textoError);
-    cambios.forEach((c) => tareaEnviada(c.id, c.id === original.id ? original : null));
-    aviso('Se dejó como estaba');
-  }
-  redibujarListas();
+function porDetras(original, cambios, accion, datos, textoOk, textoError) {
+  encolar({
+    accion, datos, textoError,
+    rotulo: `${original.titulo || original.nombre || original.direccion || ''} — ${fechaCorta(original.fecha)}`,
+    cambios: cambios.map((c) => ({ ...c, antes: c.id === original.id ? original : null })),
+  });
+  if (textoOk) aviso(textoOk, 'ok');
 }
+
+alEnviar({
+  cambio: () => redibujarLocal(),
+  enviado(e) {
+    if (e.accion === 'tareas.fotos') fotosBajadas.delete('T' + e.datos.id);
+    const cobros = e.accion === 'tareas.confirmarCobro' && memoria('tareas.pendientesDePago');
+    if (cobros) guardarMemoria('tareas.pendientesDePago', {}, cobros.filter((t) => t.id !== e.datos.id));
+    redibujarLocal();
+    if (cuantosFaltan()) return;
+    refrescarLista();
+    refrescarInicio();
+  },
+  /** El servidor no lo aceptó (por ejemplo, la tarea ya no está pendiente): Reintentar o Deshacer. */
+  async rechazado(e, error) {
+    if ($('#app').classList.contains('oculto')) await new Promise((ok) => alEntrar.push(ok));
+    const nueva = e.accion === 'tareas.crear';
+    const r = await dialogo({
+      titulo: e.textoError,
+      html: `<p>${esc(error.message)}</p><p class="ayuda">${esc(e.rotulo)}</p>`,
+      botones: [{ texto: nueva ? 'Descartar' : 'Deshacer', valor: 'no' }, { texto: 'Reintentar', valor: 'si', clase: 'primario' }],
+    });
+    if (r === 'si') return true;
+    aviso(nueva ? 'Tarea descartada' : 'Se dejó como estaba');
+    refrescarLista();
+    return false;
+  },
+  sinSenal() { aviso('Quedó guardado en este equipo. Se manda solo cuando vuelva la señal.'); },
+  volvio() { aviso('Volvió la señal: ya se mandó todo.', 'ok'); },
+});
 
 async function ejecutar(fn, textoOk, recargar) {
   cargando(true);
@@ -1298,7 +1356,7 @@ async function preguntarCompletar(t) {
     });
     if (!r) return null;
     if (r === 'hacer') {
-      cargando(true); await traerPlanillaPrevia(t.id); cargando(false);
+      cargando(true); await esperar(t.id, 15000); await traerPlanillaPrevia(t.id); cargando(false);
       await abrirPlanilla(t);
       redibujarListas();
       return null;
@@ -1316,28 +1374,25 @@ async function preguntarCompletar(t) {
     const elegidas = []; // { archivo, url }
     const r = await dialogo({
       titulo: '¿Cómo entregaste el aviso?',
-      // Sin "capture": el celular deja elegir entre sacar la foto o tomarla de la galería (una o varias).
       html: `${t.detalleAviso ? `<p>${esc(t.detalleAviso.toUpperCase())}</p>` : ''}<div class="campo">
-        <label>Fotos del aviso entregado (sacalas o elegilas de la galería, hasta ${FOTOS_AVISO_MAX})</label>
-        <input type="file" id="foto-aviso" accept="image/*" multiple hidden>
+        <label>Fotos del aviso entregado (hasta ${FOTOS_AVISO_MAX})</label>
         <div class="fotos-aviso" id="fotos-aviso"></div>
-        <button type="button" class="btn" id="sumar-fotos">Agregar fotos</button></div>`,
+        ${botonesFotos()}</div>`,
       alAbrir: (d) => {
-        const input = $('#foto-aviso', d), lista = $('#fotos-aviso', d), sumar = $('#sumar-fotos', d);
+        const lista = $('#fotos-aviso', d);
         const dibujar = () => {
           // Las HEIC no se ven acá (se convierten al subir): queda un cuadro con "📷 Foto N".
           lista.innerHTML = elegidas.map((f, i) => `<div class="foto-aviso" data-n="Foto ${i + 1}"><img src="${f.url}" alt="Foto ${i + 1}" onerror="this.remove()">
             <button type="button" class="quitar-foto" data-quitar="${i}" aria-label="Sacar foto ${i + 1}">${ico.no}</button></div>`).join('');
-          sumar.hidden = elegidas.length >= FOTOS_AVISO_MAX;
-          sumar.textContent = elegidas.length ? 'Agregar otra' : 'Agregar fotos';
+          botones(elegidas.length, elegidas.length >= FOTOS_AVISO_MAX);
+          // Sin fotos: "Entregado en mano". Con fotos: "Subir fotos".
+          $('[data-i="0"]', d).style.display = elegidas.length ? 'none' : '';
+          $('[data-i="1"]', d).style.display = elegidas.length ? '' : 'none';
         };
-        sumar.addEventListener('click', () => input.click());
-        input.addEventListener('change', () => {
-          let nuevas = Array.from(input.files || []);
+        const botones = conectarFotos(d, (nuevas) => {
           const lugar = FOTOS_AVISO_MAX - elegidas.length;
           if (nuevas.length > lugar) { aviso(`Son ${FOTOS_AVISO_MAX} fotos como máximo: se agregan las primeras ${lugar}.`, 'error'); nuevas = nuevas.slice(0, lugar); }
           nuevas.forEach((archivo) => elegidas.push({ archivo, url: URL.createObjectURL(archivo) }));
-          input.value = '';
           dibujar();
         });
         lista.addEventListener('click', (e) => {
@@ -1533,7 +1588,9 @@ async function vistaMisTrabajos() {
     if (turno !== estado.turno || (previo && mismo(previo.tareas, r.tareas) && mismo(previo.obsPrevias, r.obsPrevias))) return;
     dibujarMisTrabajos(c, r.tareas);
   } catch (e) {
-    if (turno === estado.turno && !previo) c.innerHTML = `<p class="vacio">${esc(e.message)}</p>`;
+    if (turno !== estado.turno) return;
+    if (!previo) c.innerHTML = `<p class="vacio">${esc(e.message)}</p>`;
+    else if (esDeSenal(e)) avisarSinSenal();
   } finally { cargando(false); }
 }
 
@@ -2147,70 +2204,66 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     }
     const d = leer();
     if (!d) return;
-    // Guardado "por detrás": la tarea se ve al instante con "Guardando…" y se manda al servidor.
+    // La tarea se ve al instante y se manda por detrás (envios.js).
     const id = t ? t.id : crypto.randomUUID();
-    const provisional = { ...(t || {}), ...d, id, estado: t ? t.estado : 'PENDIENTE', _guardando: true };
-    tareaEnviando(provisional);
     estado.diaElegido = d.fecha; estado.misDia = d.fecha;
     const dd = deIso(d.fecha); estado.mesVisto = new Date(dd.getFullYear(), dd.getMonth(), 1, 12);
+    guardarTarea(id, d, t);
+    aviso(t ? 'Cambios guardados' : 'Tarea guardada', 'ok');
     location.hash = d.operarioId === DUENO ? '#/mis' : '#/agenda';
-    enviarTarea(!!t, id, d, t);
   };
 }
 
-/** Manda la tarea al servidor. Si falla, ofrece reintentar; si se descarta, vuelve como estaba. */
-async function enviarTarea(esEdicion, id, d, original) {
-  try {
-    const real = esEdicion ? await llamar('tareas.editar', { id, cambios: d }) : await llamar('tareas.crear', { id, ...d });
-    tareaEnviada(id, real);
-    aviso(esEdicion ? 'Cambios guardados' : 'Tarea guardada', 'ok');
-    refrescarInicio();
-  } catch (e) {
-    const r = await dialogo({
-      titulo: esEdicion ? 'No se pudieron guardar los cambios' : 'No se pudo guardar la tarea',
-      html: `<p>${esc(e.message)}</p><p class="ayuda">${esc(d.titulo || d.nombre || d.direccion || '')} — ${esc(fechaCorta(d.fecha))}</p>`,
-      botones: [{ texto: 'Descartar', valor: 'no' }, { texto: 'Reintentar', valor: 'si', clase: 'primario' }],
-    });
-    if (r === 'si') return enviarTarea(esEdicion, id, d, original);
-    tareaEnviada(id, original); // nueva: desaparece; edición: vuelve como estaba
-    aviso(esEdicion ? 'Cambios descartados' : 'Tarea descartada');
-  }
-  redibujarListas();
+/** t = la tarea que se edita (sin t, es nueva). */
+function guardarTarea(id, d, t = null) {
+  encolar({
+    accion: t ? 'tareas.editar' : 'tareas.crear',
+    datos: t ? { id, cambios: d } : { id, ...d },
+    cambios: [{ id, nueva: { ...(t || {}), ...d, id, estado: t ? t.estado : 'PENDIENTE' }, antes: t }],
+    textoError: t ? 'No se pudieron guardar los cambios' : 'No se pudo guardar la tarea',
+    rotulo: `${d.titulo || d.nombre || d.direccion || ''} — ${fechaCorta(d.fecha)}`,
+  });
 }
 
-/** Tanda de tareas nuevas: se ven al instante con "Guardando…" y se mandan una por una por detrás. */
+/** Tanda de tareas nuevas: se ven todas al instante y se mandan una por una por detrás. */
 function guardarTanda(lista) {
-  const items = lista.map((d) => ({ id: crypto.randomUUID(), d }));
-  items.forEach(({ id, d }) => tareaEnviando({ ...d, id, estado: 'PENDIENTE', _guardando: true }));
   const primera = lista[0];
   estado.diaElegido = primera.fecha; estado.misDia = primera.fecha;
   const dd = deIso(primera.fecha); estado.mesVisto = new Date(dd.getFullYear(), dd.getMonth(), 1, 12);
+  lista.forEach((d) => guardarTarea(crypto.randomUUID(), d));
+  aviso(lista.length === 1 ? 'Tarea guardada' : `Se guardaron las ${lista.length} tareas`, 'ok');
   location.hash = primera.operarioId === DUENO ? '#/mis' : '#/agenda';
-  enviarTanda(items);
 }
 
-async function enviarTanda(items) {
-  const fallaron = [];
-  let error = '';
-  for (const it of items) {
-    try {
-      tareaEnviada(it.id, await llamar('tareas.crear', { id: it.id, ...it.d }));
-    } catch (e) { fallaron.push(it); error = e.message; }
+/** Redibuja la lista que está en pantalla con lo guardado y lo que falta mandar, sin pedir nada. */
+function redibujarLocal() {
+  const c = $('#contenido'), v = c.dataset.vista;
+  if (v === 'agenda' && estado.mesVisto && $('#lista-dia')) {
+    const { inicioGrilla, datos } = rangoMes(estado.mesVisto), r = memoria('tareas.listar', datos);
+    if (!r) return vistaAgenda();
+    estado.tareasMes = r.tareas;
+    dibujarGrilla(inicioGrilla, estado.mesVisto.getMonth());
+    dibujarDia();
+  } else if (v === 'mis') {
+    const r = memoria('tareas.listar', datosMis());
+    if (!r) return vistaMisTrabajos();
+    dibujarMisTrabajos(c, r.tareas);
+  } else if (v === 'cobros') {
+    const r = memoria('tareas.pendientesDePago');
+    if (r) dibujarCobros(c, r);
   }
-  if (!fallaron.length) {
-    aviso(items.length === 1 ? 'Tarea guardada' : `Se guardaron las ${items.length} tareas`, 'ok');
-    refrescarInicio();
-  } else {
-    const r = await dialogo({
-      titulo: fallaron.length === 1 ? 'No se pudo guardar 1 tarea' : `No se pudieron guardar ${fallaron.length} tareas`,
-      html: `<p>${esc(error)}</p><ul>${fallaron.map((it) => `<li>${esc(it.d.titulo || it.d.nombre || it.d.direccion || '')} — ${esc(fechaCorta(it.d.fecha))}</li>`).join('')}</ul>`,
-      botones: [{ texto: 'Descartar', valor: 'no' }, { texto: 'Reintentar', valor: 'si', clase: 'primario' }],
-    });
-    if (r === 'si') return enviarTanda(fallaron);
-    fallaron.forEach((it) => tareaEnviada(it.id, null));
-    aviso(fallaron.length === 1 ? 'Tarea descartada' : `${fallaron.length} tareas descartadas`);
-  }
-  redibujarListas();
+}
+/** Trae la lista por detrás y redibuja solo si cambió algo. */
+async function refrescarLista() {
+  const v = $('#contenido').dataset.vista, turno = estado.turno;
+  const datos = v === 'agenda' && estado.mesVisto ? rangoMes(estado.mesVisto).datos : v === 'mis' ? datosMis() : null;
+  if (!datos) return;
+  const antes = memoria('tareas.listar', datos);
+  try {
+    const r = await llamarYGuardar('tareas.listar', datos);
+    notarPrevias(r);
+    if (turno === estado.turno && !(antes && mismo(antes.tareas, r.tareas) && mismo(antes.obsPrevias, r.obsPrevias))) redibujarLocal();
+  } catch { /* sin señal: queda lo que ya se ve */ }
 }
 
 /** Vuelve a dibujar la agenda o Mis trabajos (si es lo que está en pantalla) con lo guardado. */
@@ -2395,19 +2448,14 @@ function dibujarCobros(c, lista) {
   $$('button[data-cob]', c).forEach((b) => b.onclick = async () => {
     const t = lista.find((x) => x.id === b.dataset.cob);
     if (!(await confirmar(`¿Marcar cobrado ${plata(t.monto)}?`, t.nombre || t.direccion, 'Sí, cobrado', 'No'))) return;
-    // Al instante: sale de la lista; se manda por detrás y, si falla, vuelve.
-    const resto = lista.filter((x) => x !== t);
-    guardarMemoria('tareas.pendientesDePago', {}, resto);
-    if (c.dataset.vista === 'cobros') dibujarCobros(c, resto);
+    // Al instante: sale de la lista y se manda por detrás.
+    encolar({
+      accion: 'tareas.confirmarCobro', datos: { id: t.id }, textoError: 'No se pudo marcar como cobrado',
+      rotulo: `${t.nombre || t.direccion || t.titulo || ''} — ${plata(t.monto)}`,
+      cambios: [{ id: t.id, nueva: { ...t, cobroConfirmado: true }, antes: t }],
+    });
     aviso('Marcado como cobrado', 'ok');
-    try {
-      await llamar('tareas.confirmarCobro', { id: t.id });
-      refrescarInicio();
-    } catch (e) {
-      aviso('No se pudo marcar como cobrado: ' + e.message, 'error');
-      guardarMemoria('tareas.pendientesDePago', {}, lista);
-      if (c.dataset.vista === 'cobros') dibujarCobros(c, lista);
-    }
+    dibujarCobros(c, conPendientes('tareas.pendientesDePago', {}, lista));
   });
 }
 

@@ -206,4 +206,18 @@ export const NOVEDADES = [
       'Agenda: la cantidad de tareas de cada día ahora está en un globito amarillo, para que no se confunda con el número del día.',
     ],
   },
+  {
+    id: '2026-12-22e',
+    cambios: [
+      'Al completar, comenzar, pasar, borrar, editar o crear una tarea, se ve hecho al instante y se manda solo por detrás. Ya no se queda en "Guardando…".',
+      'Si se corta la señal, el cambio queda guardado en el celular ("Sin mandar") y sale solo cuando vuelve, aunque cierres la app.',
+      'Fotos del aviso y de la tarea: volvió "Sacar foto", que abre la cámara, y al lado "Elegir de la galería".',
+    ],
+    operarios: {
+      version: '1.1.6',
+      cambios: [
+        'Si se corta la señal mientras manda algo, vuelve a intentar sola. Antes podía quedarse esperando hasta que cerraban la app.',
+      ],
+    },
+  },
 ];

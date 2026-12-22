@@ -2,6 +2,7 @@
 // Acá la planilla se manda al servidor en el momento (la General siempre trabaja con conexión);
 // si falla, queda guardada en el equipo y se puede volver a mandar con "Terminar planilla".
 import { llamar, tareaEnviada } from './api.js';
+import { esperar } from './envios.js';
 import { aviso } from './ui.js';
 
 export { esc, $, $$, fechaCorta, aviso, dialogo } from './ui.js';
@@ -28,6 +29,7 @@ export function alCambiarPlanilla(fn) { alCambiar = fn; }
 export async function mandarPlanilla(t, planilla) {
   aviso('Mandando la planilla y armando el PDF…');
   try {
+    await esperar(t.id); // primero, lo que falta mandar de esa tarea ("Comencé", por ejemplo)
     const nueva = await llamar('tareas.planilla', { id: t.id, planilla });
     tareaEnviada(t.id, nueva);
     aviso(nueva.planillaPdfId ? 'Planilla guardada y PDF listo' : 'Planilla guardada, pero el PDF falló: tocá "Generar el PDF"', nueva.planillaPdfId ? 'ok' : 'error');
