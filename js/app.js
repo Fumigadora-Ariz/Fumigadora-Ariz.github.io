@@ -888,6 +888,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
   const cli = t.clienteTipo === 'CONSORCIO' ? 'Consorcio' : t.clienteTipo === 'SERVICIO' ? 'Servicio' : '';
   const fotosT = fotosDeTarea(t), nFotos = (n) => (n === 1 ? '1&nbsp;foto' : n + '&nbsp;fotos');
   const idsAviso = String(t.fotoAvisoId || '').split(',').filter(Boolean);
+  const faltanFotos = hecha && t.tipo === 'AVISO' && t.entregaAviso === 'FOTO' && !idsAviso.length; // esperan el wifi del operario
   const dejaAviso = !!t.aviso && t.aviso !== 'NO';
   const faltaCobro = hecha && t.seCobra && t.abono !== 'SI', faltaAviso = hecha && dejaAviso && t.avisoEntregado !== 'SI';
   const faltaPlanilla = hecha && t.conPlanilla && !t.planillaUsada, sinPdf = t.planillaUsada && !t.planillaPdfId;
@@ -908,12 +909,14 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
   // Cambio que todavía no llegó al servidor: la tarea ya se ve como queda.
   const falta = t._guardando ? (sinSenal() ? 'Sin mandar' : 'Guardando…') : '';
 
-  // Renglón cerrado: el estado primero y después qué es.
+  // Renglón cerrado: el estado primero y después qué es. En el resumen y el buscador, qué es va aparte, en su renglón y
+  // en todas: en las hechas no salía y no se sabía si era fumigación, tanque, consorcio… (lo pidió Darío, 23/12/2026).
+  const que = [TIPOS[t.tipo], cli].filter(Boolean).join(' · ');
   const linea = [est, falta].filter(Boolean);
-  if (!hecha) linea.push(TIPOS[t.tipo]);
+  if (!hecha && !soloVer) linea.push(TIPOS[t.tipo]);
   if (enCurso) linea.push('En curso desde ' + esc(horaDe(t.comenzadaEn)));
   else if (!hecha) {
-    if (cli) linea.push(cli);
+    if (cli && !soloVer) linea.push(cli);
     if (t.tipo === 'COBRAR' && t.seCobra) linea.push(`<b>${esc(plata(t.monto))}</b>`);
     if (t.conPlanilla) linea.push('<b>Con planilla</b>');
     if (corrida) linea.push('Era del ' + esc(ddmm(corrida)));
@@ -923,6 +926,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
     if (faltaPlanilla) linea.push(mal('Faltó la planilla'));
     if (t.planillaUsada) linea.push('Planilla');
     if (fotosT.length + idsAviso.length) linea.push(nFotos(fotosT.length + idsAviso.length));
+    if (faltanFotos) linea.push('Fotos en camino');
     if (t.observaciones) linea.push('Observación');
   }
 
@@ -967,6 +971,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
   if (hecha && t.tipo === 'AVISO') {
     if (t.entregaAviso !== 'FOTO') datos.push(dato(ico.si, 'Aviso entregado en mano'));
     else if (falta && !idsAviso.length) datos.push(dato(ico.foto, 'Aviso entregado, las fotos se están mandando'));
+    else if (faltanFotos) datos.push(dato(ico.foto, 'Aviso entregado con foto. Las fotos llegan cuando el celular tenga wifi'));
     else {
       const url = t.fotosCarpetaId ? `https://drive.google.com/drive/folders/${encodeURIComponent(t.fotosCarpetaId)}`
         : `https://drive.google.com/file/d/${encodeURIComponent(idsAviso[0] || '')}/view`;
@@ -1030,9 +1035,9 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
   return `<article class="t ${t.estado} ${enCurso ? 'encurso' : ''} ${atrasada || noRealizada ? 'mal' : ''} ${abierta === t.id ? 'abierta' : ''} ${clase}" data-tarjeta="${esc(t.id)}">
     <div class="t-hora">${hora}</div><div class="t-riel"><i></i></div>
     <div class="t-cuerpo">
-      <button type="button" class="t-fila" data-abrir="${esc(t.id)}" aria-expanded="false"><span>${dir}<span class="t-det">${linea.join('&nbsp;· ')}</span></span>${ico.abrir}</button>
+      <button type="button" class="t-fila" data-abrir="${esc(t.id)}" aria-expanded="false"><span>${dir}${soloVer ? `<span class="t-que">${que}</span>` : ''}${linea.length ? `<span class="t-det">${linea.join('&nbsp;· ')}</span>` : ''}</span>${ico.abrir}</button>
       <div class="hoja"><button type="button" class="hoja-cab" data-abrir="${esc(t.id)}" aria-expanded="true"><span>${dir}
-        <span class="t-det">${sub ? esc(sub) + '<br>' : ''}${[TIPOS[t.tipo], cli].filter(Boolean).join(' · ')}${estLargo ? '<br>' + estLargo : ''}</span></span>${ico.cerrar}</button>
+        <span class="t-det">${sub ? esc(sub) + '<br>' : ''}${que}${estLargo ? '<br>' + estLargo : ''}</span></span>${ico.cerrar}</button>
         ${nota}${datos.length ? `<div class="datos">${datos.join('')}</div>` : ''}
         ${mover}${avisoPlanilla}${fuertes.join('')}${filas.join('')}</div>
     </div></article>`;

@@ -75,6 +75,7 @@ strong, b { font-weight: 600; }
 .t-fila .ico { width: 18px; height: 18px; color: var(--punto); }
 .t.HECHA .t-fila .dir { color: var(--suave); font-weight: 500; }
 .t-det { display: block; color: var(--suave); font-size: .95rem; margin-top: .1rem; }
+.t-que { display: block; font-size: .97rem; margin-top: .1rem; }
 .t-det b { color: var(--tinta); }
 .bien { color: var(--verde); font-weight: 500; }
 .mal-txt { color: var(--rojo); font-weight: 500; }

@@ -273,4 +273,15 @@ export const NOVEDADES = [
       'Arreglado "Pasar" a otro día: al tocar "Otro día" se abre el calendario y el botón azul dice a qué fecha la pasa. Antes seguía diciendo "Mañana" y, si lo tocabas, la pasaba a mañana. Vale para tus tareas y las de los operarios.',
     ],
   },
+  {
+    id: '2026-12-23c',
+    cambios: [
+      'Resumen: debajo de cada dirección dice qué es (Fumigación, Limpieza de tanque, Llevar aviso…) y si es consorcio o servicio.',
+      'Avisos con foto: te llega que está hecha apenas la terminan, también con datos. Mientras faltan las fotos dice "Fotos en camino"; llegan cuando el celular tiene wifi.',
+    ],
+    operarios: {
+      version: '1.2.4',
+      cambios: ['Cuando entregan un aviso con fotos y están sin wifi, la tarea dice "Fotos sin mandar" hasta que se mandan.'],
+    },
+  },
 ];
