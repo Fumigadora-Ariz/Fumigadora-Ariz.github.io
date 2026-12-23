@@ -257,4 +257,14 @@ export const NOVEDADES = [
       '"Usar la misma" sale solo si ese edificio ya tuvo una planilla hecha en la app. Si no se pudo buscar por falta de señal, ahora te avisa y podés tocar "Probar de nuevo".',
     ],
   },
+  {
+    id: '2026-12-23',
+    cambios: [
+      'Notas resaltadas: al abrir la tarea, la nota aparece arriba de todo, en amarillo suave. En la lista, las tareas que tienen nota llevan la marca "Nota".',
+    ],
+    operarios: {
+      version: '1.2.3',
+      cambios: ['Ven tus notas resaltadas igual que vos, y la marca "Nota" en la lista.'],
+    },
+  },
 ];

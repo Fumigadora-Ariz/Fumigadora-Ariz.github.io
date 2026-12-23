@@ -926,7 +926,10 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
     if (t.observaciones) linea.push('Observación');
   }
 
-  // Adentro: los datos.
+  if (t.nota && !hecha) linea.push('<span class="con-nota">Nota</span>');
+
+  // Adentro: la nota, resaltada, y los datos.
+  const nota = t.nota ? `<div class="nota-hoja">${ico.nota}<div>${conWhatsapp(t.nota.toUpperCase())}</div></div>` : '';
   const datos = [];
   if (falta && sinSenal()) datos.push(dato(ico.antes, 'Guardado en este equipo, se manda solo cuando vuelva la señal'));
   if (corrida) datos.push(dato(ico.pasar, `Tarea del ${esc(fechaCorta(corrida))} corrida al ${esc(fechaCorta(t.fecha))}`));
@@ -953,7 +956,6 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
       : t.aviso === 'IMPRESO' ? 'Dejar aviso del mes que viene <strong>impreso</strong>'
         : `Dejar aviso del mes que viene <strong>a mano</strong>${t.avisoProximo ? ': ' + esc(t.avisoProximo) : ''}`));
   }
-  if (t.nota) datos.push(dato(ico.nota, conWhatsapp(t.nota.toUpperCase())));
   if (t.observaciones) datos.push(dato(ico.lapiz, (t.operarioId === DUENO ? 'OBSERVACIÓN: ' : 'OBSERVACIONES DEL OPERARIO: ') + conWhatsapp(t.observaciones.toUpperCase())));
   // Lo de la vez pasada, como dato aparte: tanque (última observación) y fumigación con planilla (por depto).
   const prevTq = t.estado === 'PENDIENTE' && t.tipo === 'TANQUE' ? OBS_PREVIAS[t.id] : null;
@@ -1031,7 +1033,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
       <button type="button" class="t-fila" data-abrir="${esc(t.id)}" aria-expanded="false"><span>${dir}<span class="t-det">${linea.join('&nbsp;· ')}</span></span>${ico.abrir}</button>
       <div class="hoja"><button type="button" class="hoja-cab" data-abrir="${esc(t.id)}" aria-expanded="true"><span>${dir}
         <span class="t-det">${sub ? esc(sub) + '<br>' : ''}${[TIPOS[t.tipo], cli].filter(Boolean).join(' · ')}${estLargo ? '<br>' + estLargo : ''}</span></span>${ico.cerrar}</button>
-        ${datos.length ? `<div class="datos">${datos.join('')}</div>` : ''}
+        ${nota}${datos.length ? `<div class="datos">${datos.join('')}</div>` : ''}
         ${mover}${avisoPlanilla}${fuertes.join('')}${filas.join('')}</div>
     </div></article>`;
 }
