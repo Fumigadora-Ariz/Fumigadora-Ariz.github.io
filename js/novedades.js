@@ -267,4 +267,10 @@ export const NOVEDADES = [
       cambios: ['Ven tus notas resaltadas igual que vos, y la marca "Nota" en la lista.'],
     },
   },
+  {
+    id: '2026-12-23b',
+    cambios: [
+      'Arreglado "Pasar" a otro día: al tocar "Otro día" se abre el calendario y el botón azul dice a qué fecha la pasa. Antes seguía diciendo "Mañana" y, si lo tocabas, la pasaba a mañana. Vale para tus tareas y las de los operarios.',
+    ],
+  },
 ];

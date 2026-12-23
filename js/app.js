@@ -1302,29 +1302,38 @@ async function ejecutar(fn, textoOk, recargar) {
   } finally { cargando(false); }
 }
 
+/**
+ * "Pasar": mañana u otro día. Al elegir otro día queda un solo botón, que dice a qué fecha la pasa. Antes el botón
+ * azul seguía diciendo "Mañana" con otra fecha ya elegida, y la pasaba a mañana (lo avisó Darío, 23/12/2026).
+ */
 async function elegirFechaPasar(t) {
   const manana = sumarDias(hoy(), 1);
   const r = await dialogo({
-    titulo: 'Pasar tarea: ¿mañana u otro día?',
-    html: `<div class="campo oculto" id="otro-dia"><label for="f-pasar">Fecha nueva</label>
-      <input type="date" id="f-pasar" min="${hoy()}" value="${sumarDias(manana, 1)}"></div>`,
-    volver: 'Cancelar',
-    botones: [
-      {
-        texto: 'Otro día', validar: (d) => {
-          const box = $('#otro-dia', d);
-          if (box.classList.contains('oculto')) { box.classList.remove('oculto'); $('#f-pasar', d).focus(); return false; }
-          const v = $('#f-pasar', d).value;
-          if (!v || v < hoy()) { aviso('Elegí una fecha de hoy en adelante', 'error'); return false; }
-          if (v === t.fecha) { aviso('Es la misma fecha que ya tiene', 'error'); return false; }
-          return v;
-        },
-      },
-      { texto: 'Mañana', valor: manana, clase: 'primario' },
-    ],
+    titulo: 'Pasar tarea: ¿mañana u otro día?', volver: 'Cancelar',
+    botones: [{ texto: 'Otro día', valor: 'otro' }, { texto: 'Mañana', valor: manana, clase: 'primario' }],
   });
   if (r === manana && manana === t.fecha) { aviso('La tarea ya es para mañana', 'error'); return null; }
-  return r;
+  if (r !== 'otro') return r;
+  const pasado = sumarDias(manana, 1);
+  return dialogo({
+    titulo: '¿A qué día la pasás?', volver: 'Cancelar', foco: false,
+    html: `<div class="campo"><label for="f-pasar">Fecha nueva</label>
+      <input type="date" id="f-pasar" min="${hoy()}" value="${pasado === t.fecha ? sumarDias(pasado, 1) : pasado}"></div>`,
+    alAbrir: (d) => {
+      const f = $('#f-pasar', d), b = $('.dialogo-botones .btn', d);
+      const rotular = () => { const x = f.value && fechaLinda(f.value); b.textContent = x ? 'Pasar a: ' + x.charAt(0).toLowerCase() + x.slice(1) : 'Elegí la fecha'; };
+      f.oninput = rotular; f.onchange = rotular; rotular();
+      try { f.showPicker(); } catch { /* no se pudo abrir solo: se toca la fecha */ }
+    },
+    botones: [{
+      texto: 'Pasar', clase: 'primario', validar: (d) => {
+        const v = $('#f-pasar', d).value;
+        if (!v || v < hoy()) { aviso('Elegí una fecha de hoy en adelante', 'error'); return false; }
+        if (v === t.fecha) { aviso('Es la misma fecha que ya tiene', 'error'); return false; }
+        return v;
+      },
+    }],
+  });
 }
 
 /** Limpieza de tanque: observaciones opcionales al terminar. Devuelve el texto ('' si nada) o null si cancela. */
