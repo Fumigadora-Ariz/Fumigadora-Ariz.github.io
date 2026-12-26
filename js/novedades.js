@@ -284,4 +284,16 @@ export const NOVEDADES = [
       cambios: ['Cuando entregan un aviso con fotos y están sin wifi, la tarea dice "Fotos sin mandar" hasta que se mandan.'],
     },
   },
+  {
+    id: '2026-12-26',
+    cambios: [
+      'Limpieza de tanque: quedan guardadas todas las observaciones de cada cliente, con su fecha. Las ves en la tarea y al cargar una nueva. Con el tachito borrás la que ya no sirva.',
+      'Notas: la última que pusiste en cada edificio viene puesta sola en la próxima tarea, separada por tipo de trabajo. La dejás, la cambiás o la borrás; si la borrás, no vuelve.',
+      'En la lista, "Planilla", "Fotos" y "Observación" se ven subrayados y más fuertes.',
+    ],
+    operarios: {
+      version: '1.2.5',
+      cambios: ['En las limpiezas de tanque ven todas las observaciones anteriores de ese cliente. No las pueden borrar.'],
+    },
+  },
 ];

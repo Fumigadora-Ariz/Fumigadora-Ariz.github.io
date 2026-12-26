@@ -327,7 +327,7 @@ async function entrarALaApp() {
 
 function aplicarInicio(r) {
   estado.operarios = r.operarios;
-  estado.notasClientes = r.notasClientes || {}; // nota con teléfono de cada cliente (se precarga en "+ Tarea")
+  estado.notasClientes = r.notasClientes || {}; // la última nota de cada cliente y tipo de trabajo (se precarga en "+ Tarea")
   // Clientes que ya tuvieron planilla en ese tipo de tarea (viene marcada en "+ Tarea").
   estado.conPlanilla = { FUMIGACION: new Set(r.clientesConPlanilla || []), DESRATIZACION: new Set(r.clientesConPlanillaDesrat || []) };
   estado.solicitudes = r.solicitudes;
@@ -859,7 +859,6 @@ function numeroWhatsapp(texto) {
   if (n.length === 8) n = '11' + n;
   return n.length === 10 ? '549' + n : null;
 }
-function tieneTelefono(texto) { return (String(texto || '').match(/\+?\d[\d \-().]{6,20}\d/g) || []).some((m) => !!numeroWhatsapp(m)); }
 function conWhatsapp(texto) {
   return esc(texto).replace(/\+?\d[\d \-().]{6,20}\d/g, (m) => {
     const wa = numeroWhatsapp(m);
@@ -893,6 +892,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
   const faltaCobro = hecha && t.seCobra && t.abono !== 'SI', faltaAviso = hecha && dejaAviso && t.avisoEntregado !== 'SI';
   const faltaPlanilla = hecha && t.conPlanilla && !t.planillaUsada, sinPdf = t.planillaUsada && !t.planillaPdfId;
   const mal = (x) => `<span class="mal-txt">${x}</span>`;
+  const trae = (x) => `<span class="t-trae">${x}</span>`; // planilla, fotos, observación: subrayado y más fuerte (26/12/2026)
   // Tarea corrida de otro día (por el operario o por Darío).
   const desde = t.corridaDesde || (t.origenId && (estado.tareasMes.find((x) => x.id === t.origenId) || {}).fecha);
   const corrida = !pasada && desde && desde !== t.fecha ? desde : '';
@@ -918,16 +918,16 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
   else if (!hecha) {
     if (cli && !soloVer) linea.push(cli);
     if (t.tipo === 'COBRAR' && t.seCobra) linea.push(`<b>${esc(plata(t.monto))}</b>`);
-    if (t.conPlanilla) linea.push('<b>Con planilla</b>');
+    if (t.conPlanilla) linea.push(trae('Con planilla'));
     if (corrida) linea.push('Era del ' + esc(ddmm(corrida)));
   } else {
     if (faltaCobro) linea.push(mal('No abonó'));
     if (faltaAviso) linea.push(mal('Aviso no entregado'));
     if (faltaPlanilla) linea.push(mal('Faltó la planilla'));
-    if (t.planillaUsada) linea.push('Planilla');
-    if (fotosT.length + idsAviso.length) linea.push(nFotos(fotosT.length + idsAviso.length));
+    if (t.planillaUsada) linea.push(trae('Planilla'));
+    if (fotosT.length + idsAviso.length) linea.push(trae(nFotos(fotosT.length + idsAviso.length)));
     if (faltanFotos) linea.push('Fotos en camino');
-    if (t.observaciones) linea.push('Observación');
+    if (t.observaciones) linea.push(trae('Observación'));
   }
 
   if (t.nota && !hecha) linea.push('<span class="con-nota">Nota</span>');
@@ -962,10 +962,10 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
   }
   if (t.observaciones) datos.push(dato(ico.lapiz, (t.operarioId === DUENO ? 'OBSERVACIÓN: ' : 'OBSERVACIONES DEL OPERARIO: ') + conWhatsapp(t.observaciones.toUpperCase())));
   // Lo de la vez pasada, como dato aparte: tanque (última observación) y fumigación con planilla (por depto).
-  const prevTq = t.estado === 'PENDIENTE' && t.tipo === 'TANQUE' ? OBS_PREVIAS[t.id] : null;
+  const prevTq = t.estado === 'PENDIENTE' && t.tipo === 'TANQUE' ? historialObs(OBS_PREVIAS[t.id], !soloVer) : '';
   const prevPl = t.estado === 'PENDIENTE' && llevaPlanilla(t) && t.operarioId === DUENO ? planillaPrevia(t.id) : null;
   const nObsPl = prevPl && Array.isArray(prevPl.obs) ? prevPl.obs.length : 0;
-  if (prevTq) datos.push(dato(ico.antes, `<small>Última observación (${esc(fechaCorta(prevTq.fecha))})</small><br>${esc(prevTq.texto)}`));
+  if (prevTq) datos.push(dato(ico.antes, prevTq));
   if (nObsPl) datos.push(`<button type="button" class="dato" data-acc="obsprev" data-id="${t.id}">${ico.antes}<div>${nObsPl === 1 ? '1 observación' : nObsPl + ' observaciones'} de la última planilla (${esc(fechaCorta(prevPl.fecha))})</div>${ico.abrir}</button>`);
   // Aviso entregado: en mano o con fotos (un solo link: la carpeta del aviso con todas sus fotos).
   if (hecha && t.tipo === 'AVISO') {
@@ -1050,9 +1050,37 @@ function fotosDeTarea(t) {
   try { const a = JSON.parse(t.fotosTarea || '[]'); return Array.isArray(a) ? a : []; } catch { return []; }
 }
 /** "📷 Agregar foto" en Mis trabajos: elegir (o sacar) fotos y escribir de qué es cada una. */
-/** Tanque: { tareaId: { fecha, texto } } con la última observación de ese cliente (lo manda el servidor con las tareas). */
+/** Tanque: { tareaId: { todas: [{ id, fecha, texto }] } } con las observaciones de ese cliente (lo manda el servidor con las tareas). */
 const OBS_PREVIAS = {};
-function notarPrevias(r) { if (r && r.obsPrevias) Object.assign(OBS_PREVIAS, r.obsPrevias); }
+function notarPrevias(r) {
+  if (!r || !r.obsPrevias) return;
+  (r.tareas || []).forEach((t) => { delete OBS_PREVIAS[t.id]; }); // las que ya no tienen ninguna
+  Object.assign(OBS_PREVIAS, r.obsPrevias);
+}
+const OBS_BORRADAS = new Set(); // las recién borradas no se ven más, aunque falte volver a traer la lista
+/** Todas las observaciones de ese tanque, la más nueva arriba y con su tachito (pedido 23/12/2026). '' si no hay. */
+function historialObs(o, conTacho = true) {
+  const lista = ((o && o.todas) || []).filter((x) => !OBS_BORRADAS.has(x.id));
+  if (!lista.length) return '';
+  return `<small>${lista.length === 1 ? 'Observación anterior' : 'Observaciones anteriores'}</small><ul class="obs-hist">${lista.map((x) =>
+    `<li><div><small>${esc(fechaCorta(x.fecha))}</small><br>${esc(x.texto)}</div>${conTacho ? `<button type="button" class="tacho" data-borrar-obs="${esc(x.id)}" aria-label="Borrar esta observación" title="Borrar esta observación">${ico.borrar}</button>` : ''}</li>`).join('')}</ul>`;
+}
+/** alBorrar: vuelve a dibujar donde se tocó el tachito. */
+function conectarTachos(raiz, alBorrar) {
+  $$('[data-borrar-obs]', raiz).forEach((b) => b.onclick = async () => {
+    const id = b.dataset.borrarObs, texto = b.closest('li').querySelector('div').innerText.replace(/\s*\n\s*/, ': ');
+    if (!(await confirmar('¿Borrar esta observación?', texto + '. No va a aparecer más en las próximas limpiezas de este cliente.', 'Sí, borrar', 'No'))) return;
+    b.disabled = true;
+    cargando(true);
+    try {
+      await llamar('obs.borrar', { id });
+      OBS_BORRADAS.add(id);
+      aviso('Observación borrada', 'ok');
+      alBorrar();
+    } catch (e) { b.disabled = false; aviso(e.message, 'error'); }
+    cargando(false);
+  });
+}
 
 /** "📝 Agregar observación" en Mis trabajos (igual que los operarios). */
 async function observacionDueno(t) {
@@ -1199,6 +1227,7 @@ function buscarTarea(id) {
 }
 
 function conectarAcciones(raiz, recargar) {
+  conectarTachos(raiz, () => { redibujarLocal(); refrescarLista(); });
   $$('button[data-acc]', raiz).forEach((b) => b.onclick = async () => {
     const t = buscarTarea(b.dataset.id);
     if (!t) return;
@@ -1893,7 +1922,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     </div>
     <div class="campo"><label for="f-nota">Nota (opcional)</label>
       <textarea id="f-nota" maxlength="500">${esc(v.nota)}</textarea>
-      <p class="ayuda oculto" id="f-nota-guardada">Es la nota guardada de este cliente: podés cambiarla o borrarla (si la borrás, se olvida).</p></div>
+      <p class="ayuda oculto" id="f-nota-guardada">Es la última nota de este cliente para este trabajo. Dejala, cambiala o borrala (si la borrás, no vuelve).</p></div>
     <div class="dato-previo oculto" id="f-obs-prev"></div>
     <div class="barra-guardar">
       ${t ? '' : '<button type="button" class="btn" id="f-agregar">Agregar otra</button>'}
@@ -1926,7 +1955,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
         ${cliente.direccion !== cliente.nombre ? `<br><small>${esc(cliente.direccion)}</small>` : ''}
         <br><small>${cliente.tipo === 'CONSORCIO' ? 'Consorcio' : cliente.tipo === 'SERVICIO' ? 'Servicio' : 'Ni consorcio ni servicio'}${cliente.propio ? ' · cargado a mano antes' : ''}${cliente.importe != null ? ' · ' + esc(plata(cliente.importe)) : ''}${cliente.recibo ? ' · RECIBO' : ''}</small></div>
         <button type="button" class="btn chico" id="cli-cambiar">Cambiar</button></div>`;
-      $('#cli-cambiar').onclick = () => { cliente = null; manual = false; dibujarCliente(); actualizar(); $('#f-buscar').focus(); };
+      $('#cli-cambiar').onclick = () => { cliente = null; manual = false; ponerNota(); dibujarCliente(); actualizar(); mostrarObsPrevia(); $('#f-buscar').focus(); };
       return;
     }
     if (manual) {
@@ -1973,12 +2002,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
       if (cl.importe != null) $('#f-monto').value = cl.importe;
       const comp = form.querySelector(`input[name=comp][value=${cl.recibo ? 'RECIBO' : 'FACTURA'}]`);
       if (comp) comp.checked = true;
-      // Nota con teléfono guardada de este cliente: se precarga (se puede cambiar o borrar).
-      const guardada = !t && (estado.notasClientes || {})['CLI:' + cl.id];
-      if (guardada && !$('#f-nota').value.trim()) {
-        $('#f-nota').value = guardada; form.dataset.notaGuardada = guardada;
-        $('#f-nota-guardada').classList.remove('oculto');
-      }
+      ponerNota();
       planillaDeSiempre(cl);
       dibujarCliente(); actualizar(); mostrarObsPrevia();
     };
@@ -2016,6 +2040,24 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
       if (escrito) { if (/\d/.test(escrito)) v.direccion = formaDireccion(escrito); else v.nombre = formaNombre(escrito, ''); }
       dibujarCliente(); actualizar();
     };
+  }
+
+  /**
+   * La última nota de ese cliente en ese tipo de trabajo viene puesta (tarea nueva). Al cambiar de cliente o de trabajo
+   * se cambia por la que corresponde, salvo que ya la hayas tocado: lo que escribiste no se pisa.
+   */
+  let notaDe = !t && pre ? claveNota(cliente, tipoSel()) : '';
+  if (notaDe && notaGuardada(notaDe)) form.dataset.notaGuardada = notaGuardada(notaDe); // una de la tanda que se corrige
+  function ponerNota() {
+    const clave = t ? '' : claveNota(cliente, tipoSel());
+    if (t || clave === notaDe) return;
+    const campo = $('#f-nota'), puesta = form.dataset.notaGuardada || '';
+    notaDe = clave;
+    const intacta = !campo.value.trim() || campo.value.trim() === puesta;
+    const guardada = intacta ? notaGuardada(clave) : '';
+    if (intacta && campo.value !== guardada) { campo.value = guardada; campo.dispatchEvent(new Event('input')); }
+    form.dataset.notaGuardada = guardada;
+    $('#f-nota-guardada').classList.toggle('oculto', !guardada);
   }
 
   /** A ese cliente ya le cargaste una tarea de este tipo con planilla: viene marcada "Sí" y la podés cambiar (22/12/2026). */
@@ -2093,7 +2135,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
       : avisoSel() === 'IMPRESO' ? 'El operario lo ve en rojo y resaltado.' : '';
   }
 
-  /** Limpieza de tanque: la última observación de ese cliente, apenas se elige (dato aparte). */
+  /** Limpieza de tanque: las observaciones anteriores de ese cliente, apenas se elige (dato aparte). */
   let obsPedida = '';
   async function mostrarObsPrevia() {
     const box = $('#f-obs-prev');
@@ -2104,11 +2146,16 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     try {
       const o = await llamar('obs.ultima', { clienteId: clave, tipo: 'TANQUE' });
       if (obsPedida !== clave) return;
-      box.innerHTML = o ? `<strong>Última observación de la limpieza anterior (${esc(fechaCorta(o.fecha))}):</strong> ${esc(o.texto)}` : '';
-      box.classList.toggle('oculto', !o);
-    } catch { box.classList.add('oculto'); }
+      const dibujar = () => {
+        const h = historialObs(o);
+        box.innerHTML = h; box.classList.toggle('oculto', !h);
+        conectarTachos(box, dibujar);
+      };
+      dibujar();
+    } catch { box.classList.add('oculto'); obsPedida = ''; }
   }
   form.addEventListener('change', (e) => { if (['tipo', 'manualQue'].includes(e.target.name)) mostrarObsPrevia(); });
+  mostrarObsPrevia(); // al editar una limpieza (o corregir una de la tanda) ya hay cliente
 
   // Horario, "Sin horario" y rango se excluyen: se elige uno de los tres.
   ['f-hora', 'f-desde', 'f-hasta'].forEach((id) => $('#' + id).addEventListener('input', actualizar));
@@ -2142,7 +2189,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     if (['tipo', 'manualQue'].includes(e.target.name) && manual && !HORA_OBLIGATORIA.includes(esOtra() ? queSel() : '')
       && !v.nombre.trim() && !v.direccion.trim()) { manual = false; catManual = ''; dibujarCliente(); }
     // Cambió el trabajo: la planilla que viene marcada es la de ese tipo de tarea.
-    if (['tipo', 'manualQue'].includes(e.target.name) && cliente) planillaDeSiempre(cliente);
+    if (['tipo', 'manualQue'].includes(e.target.name) && cliente) { planillaDeSiempre(cliente); ponerNota(); }
     if (e.target.name === 'tipo' && e.target.value === 'COBRAR' && !cobra()) {
       form.querySelector('input[name=cobra][value=SI]').checked = true;
       form.dispatchEvent(new Event('change'));
@@ -2208,8 +2255,8 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
       rangoDesde: modoHora() === 'RANGO' ? $('#f-desde').value : '',
       rangoHasta: modoHora() === 'RANGO' ? $('#f-hasta').value : '',
       nota: $('#f-nota').value.trim().toUpperCase(),
-      // Borró el teléfono de la nota guardada de este cliente: se olvida.
-      olvidarNota: !!form.dataset.notaGuardada && !tieneTelefono($('#f-nota').value),
+      // Borró la nota que venía puesta: el próximo mes no vuelve.
+      olvidarNota: !!form.dataset.notaGuardada && !$('#f-nota').value.trim(),
       conPlanilla: CON_PLANILLA.includes(tipo) && !!form.querySelector('input[name=planilla][value=SI]:checked'),
       seCobra: cobra(),
       titulo: tipo === 'MANUAL' ? $('#f-titulo').value.trim().toUpperCase() : '',
@@ -2279,8 +2326,20 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
   };
 }
 
+/** Notas por cliente y tipo de trabajo ("Otra cosa" no entra). Las mismas claves que el servidor (recordarNotaCliente_). */
+const claveNota = (cl, tipo) => (cl && cl.id && tipo !== 'MANUAL' ? 'CLI:' + cl.id + '|' + tipo : '');
+const notaGuardada = (clave) => (clave && (estado.notasClientes || {})[clave]) || '';
+/** Lo recién escrito ya vale para la próxima tarea, sin esperar a que el servidor mande las notas de nuevo. */
+function anotarNota(d, t) {
+  const clave = claveNota({ id: d.clienteId }, d.tipo), notas = estado.notasClientes || (estado.notasClientes = {});
+  if (!clave) return;
+  const igual = t && t.nota === d.nota && t.tipo === d.tipo && t.clienteId === d.clienteId;
+  if (d.nota) { if (!igual) notas[clave] = d.nota; } else if (t ? t.nota && notas[clave] === t.nota : d.olvidarNota) delete notas[clave];
+}
+
 /** t = la tarea que se edita (sin t, es nueva). */
 function guardarTarea(id, d, t = null) {
+  anotarNota(d, t);
   encolar({
     accion: t ? 'tareas.editar' : 'tareas.crear',
     datos: t ? { id, cambios: d } : { id, ...d },

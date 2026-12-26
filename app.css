@@ -149,3 +149,6 @@ body[data-vista=tarea] main { padding-bottom: 0; }
 .pg-1, .pg-2 { display: flex; align-items: baseline; gap: .7rem; } .pg-1 .dir { flex: 1; min-width: 0; } .pg-1 b { font-size: 1.18rem; }
 .pg-2 { align-items: center; margin-top: .2rem; color: var(--suave); font-size: .95rem; line-height: 1.35; } .pg-2 > span { flex: 1; min-width: 0; }
 .pedido-texto { white-space: pre-wrap; background: var(--hoja); border-radius: 14px; padding: 1rem; margin: 1rem 1.25rem; font-size: .95rem; line-height: 1.45; user-select: all; overflow-wrap: anywhere; }
+
+/* Lo que trae la tarea (planilla, fotos, observación): subrayado fino y más fuerte que el resto del renglón (26/12/2026). */
+.t-trae { color: var(--marca); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3.5px; text-decoration-color: rgba(18, 51, 92, .45); }
