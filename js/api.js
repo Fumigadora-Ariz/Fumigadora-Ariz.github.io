@@ -92,13 +92,18 @@ function cambiarEnListasGuardadas(id, tarea) {
 // Se ven al instante: mientras el servidor no confirma, se ponen encima de toda lista (guardada o recién llegada).
 let enviando = new Map(); // id -> cómo queda la tarea (null = se borra)
 let cobrando = new Set(); // ids marcados como cobrados
-export function fijarEnviando(tareas, cobros) { enviando = tareas; cobrando = cobros; }
+let ordenando = []; // [[ids en el orden elegido]] de cada recorrido que falta mandar
+export function fijarEnviando(tareas, cobros, ordenes = []) { enviando = tareas; cobrando = cobros; ordenando = ordenes; }
 
 /** Esa respuesta con los cambios que todavía no llegaron al servidor. */
 export function conPendientes(accion, datos, r) {
   if (accion === 'tareas.listar' && r && Array.isArray(r.tareas)) {
     r.tareas.forEach((t) => { delete t._guardando; }); // marca que dejaba guardada la versión anterior
     enviando.forEach((t, id) => ponerEn(r.tareas, datos || {}, id, t));
+    ordenando.forEach((ids) => ids.forEach((id, n) => {
+      const i = r.tareas.findIndex((t) => t.id === id && t.estado === 'PENDIENTE');
+      if (i >= 0) r.tareas[i] = { ...r.tareas[i], orden: n };
+    }));
   }
   if (accion === 'tareas.pendientesDePago' && Array.isArray(r) && cobrando.size) return r.filter((t) => !cobrando.has(t.id));
   return r;

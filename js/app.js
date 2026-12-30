@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js';
 import { traerDelFondo } from './api.js';
 import { llamar, llamarYGuardar, memoria, guardarMemoria, conPendientes, limpiarMemoriaVieja, tareaEnviada, tiemposServidor, sesionGuardada, guardarSesion, borrarSesion, eventos, esDeSenal, ErrorApi } from './api.js';
-import { encolar, alEnviar, empezar, parar, vaciar, esperar, sinSenal, cuantosFaltan } from './envios.js';
+import { encolar, alEnviar, empezar, parar, vaciar, sinSenal, cuantosFaltan } from './envios.js';
 import { bloqueoDisponible, bloqueoConfigurado, configurarBloqueo, desbloquear, olvidarBloqueo } from './bloqueo.js';
 import {
   esc, $, $$, iso, hoy, deIso, sumarDias, fechaLinda, fechaCorta, diaCorto, fechaDeHoy, saludo, nombreMes, plata, horaDe, normalizar,
@@ -619,46 +619,23 @@ function ordenDelDia(pend) {
 }
 
 // desde: 'agenda' (Agenda) o 'mis' (Mis trabajos). Mismas reglas que en el celular de los operarios.
-async function moverTarea(id, paso, desde = 'agenda') {
+// El orden nuevo va en la lista de lo que falta mandar (envios.js), como los demás cambios. Antes quedaba solo en la
+// pantalla y, si se estaba guardando otra tarea, al terminar volvía para atrás (lo avisó Darío, 30/12/2026).
+function moverTarea(id, paso, desde = 'agenda') {
   const fuente = desde === 'mis' ? estado.misTareas : estado.tareasMes;
-  const redibujar = desde === 'mis' ? () => estado.redibujarMis && estado.redibujarMis() : dibujarDia;
   const t = fuente.find((x) => x.id === id);
   if (!t || t.horario) return;
   const pend = ordenDelDia(fuente.filter((x) => x.fecha === t.fecha && x.operarioId === t.operarioId && x.estado === 'PENDIENTE'));
   const i = pend.indexOf(t), j = i + paso;
   if (i < 0 || j < 0 || j >= pend.length) return;
   [pend[i], pend[j]] = [pend[j], pend[i]];
-  const ids = pend.map((x) => x.id);
-  // Varios toques seguidos: se manda solo el último orden (y de a un pedido), así el servidor no se satura.
-  const clave = t.fecha + '|' + t.operarioId;
-  const p = ORDEN_PEND[clave] || (ORDEN_PEND[clave] = { antes: new Map(pend.map((x) => [x.id, x.orden])) });
   estado.abiertas[desde] = id; // sigue desplegada, así la puede seguir moviendo
-  pend.forEach((x, n) => { x.orden = n; }); // se ve al instante
-  redibujar();
+  encolar({ // se ve al instante; con varios toques seguidos se manda solo el último orden
+    accion: 'tareas.ordenar', datos: { ids: pend.map((x) => x.id) }, cambios: [], clave: 'orden|' + t.fecha + '|' + t.operarioId,
+    textoError: 'No se pudo cambiar el orden', rotulo: `${nombreOperario(t.operarioId)} — ${fechaCorta(t.fecha)}`,
+  });
   const el = document.querySelector(`[data-tarjeta="${CSS.escape(id)}"]`);
   if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('movida'); setTimeout(() => el.classList.remove('movida'), 900); }
-  p.ids = ids; p.pend = pend; p.redibujar = redibujar;
-  clearTimeout(p.timer);
-  p.timer = setTimeout(() => mandarOrden(clave), 1200);
-}
-const ORDEN_PEND = {};
-let ordenEnviando = Promise.resolve();
-function mandarOrden(clave) {
-  const p = ORDEN_PEND[clave];
-  if (!p) return;
-  delete ORDEN_PEND[clave];
-  ordenEnviando = ordenEnviando.then(async () => {
-    try {
-      await esperar(); // primero, lo que falta mandar (una tarea recién creada, por ejemplo)
-      const r = await llamar('tareas.ordenar', { ids: p.ids });
-      (r.tareas || []).forEach((n) => tareaEnviada(n.id, n));
-    } catch (e) {
-      if (ORDEN_PEND[clave]) return; // ya lo movió de nuevo: vale el orden nuevo
-      p.pend.forEach((x) => { x.orden = p.antes.get(x.id); });
-      p.redibujar();
-      aviso('No se pudo cambiar el orden: ' + e.message, 'error');
-    }
-  });
 }
 
 function dibujarDia() {
@@ -1305,6 +1282,7 @@ alEnviar({
   },
   /** El servidor no lo aceptó (por ejemplo, la tarea ya no está pendiente): Reintentar o Deshacer. */
   async rechazado(e, error) {
+    if (e.accion === 'tareas.ordenar') { aviso('No se pudo cambiar el orden: ' + error.message, 'error'); refrescarLista(); return false; }
     if ($('#app').classList.contains('oculto')) await new Promise((ok) => alEntrar.push(ok));
     const nueva = e.accion === 'tareas.crear';
     const r = await dialogo({
@@ -1694,7 +1672,6 @@ function dibujarMisTrabajos(c, tareas) {
     });
   }
   c.innerHTML = html;
-  estado.redibujarMis = () => dibujarMisTrabajos(c, tareas);
   $$('button[data-mov]', c).forEach((b) => b.onclick = () => moverTarea(b.dataset.id, Number(b.dataset.mov), 'mis'));
   conectarAbrir(c, 'mis');
   $$('#mis-dias button', c).forEach((b) => b.onclick = () => {

@@ -38,22 +38,25 @@ function guardar() {
 
 /** Le dice a las listas cómo se ven las tareas con lo que falta mandar. */
 function aplicar() {
-  const tareas = new Map(), cobros = new Set();
+  const tareas = new Map(), cobros = new Set(), ordenes = [];
   cola.forEach((e) => {
     e.cambios.forEach((c) => tareas.set(c.id, c.nueva ? { ...c.nueva, _guardando: true } : null));
     if (e.accion === 'tareas.confirmarCobro') cobros.add(e.datos.id);
+    if (e.accion === 'tareas.ordenar') ordenes.push(e.datos.ids);
   });
-  fijarEnviando(tareas, cobros);
+  fijarEnviando(tareas, cobros, ordenes);
 }
 aplicar(); // lo que quedó sin mandar de la vez anterior
 
 /**
  * cambios: [{ id, nueva, antes }] — nueva = cómo queda la tarea (null = desaparece); antes = cómo estaba
  * (null = no existía), para volver atrás si el servidor no lo acepta.
+ * clave: de los que tienen la misma vale solo el último (el orden de un recorrido, con varios toques seguidos).
  */
-export function encolar({ accion, datos, cambios, textoError, rotulo = '' }) {
+export function encolar({ accion, datos, cambios, textoError, rotulo = '', clave = '' }) {
+  if (clave) cola = cola.filter((x, i) => x.clave !== clave || (i === 0 && trabajando)); // el que se está mandando sigue
   cola.push({
-    eid: crypto.randomUUID(), accion, datos, textoError, rotulo, fallas: 0, cortes: 0,
+    eid: crypto.randomUUID(), clave, accion, datos, textoError, rotulo, fallas: 0, cortes: 0,
     cambios: cambios.map((c) => ({ id: c.id, nueva: limpia(c.nueva), antes: limpia(c.antes) })),
   });
   guardar(); aplicar(); avisar.cambio();
@@ -118,6 +121,8 @@ async function mandar() {
 function confirmar(e, r) {
   cola.shift();
   guardar(); aplicar();
+  // Orden del recorrido: el servidor devuelve las que cambiaron de lugar.
+  if (e.accion === 'tareas.ordenar') ((r && r.tareas) || []).forEach((t) => { if (!cola.some((x) => x.cambios.some((y) => y.id === t.id))) tareaEnviada(t.id, t); });
   e.cambios.forEach((c) => {
     if (cola.some((x) => x.cambios.some((y) => y.id === c.id))) return;
     let real = c.nueva;

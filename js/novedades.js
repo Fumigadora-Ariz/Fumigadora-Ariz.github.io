@@ -296,4 +296,14 @@ export const NOVEDADES = [
       cambios: ['En las limpiezas de tanque ven todas las observaciones anteriores de ese cliente. No las pueden borrar.'],
     },
   },
+  {
+    id: '2026-12-30',
+    cambios: [
+      'Subir y bajar tareas: ya podés cambiar el orden mientras se está guardando otra tarea. Antes volvía para atrás. Sin señal, el orden también queda guardado y se manda solo cuando vuelve.',
+    ],
+    operarios: {
+      version: '1.2.6',
+      cambios: ['Lo que marcan con mala señal, o cerrando la app enseguida, ahora se manda solo sin volver a abrirla.'],
+    },
+  },
 ];
