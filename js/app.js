@@ -9,12 +9,11 @@ import {
   aviso, dialogo, confirmar, cargando,
 } from './ui.js';
 import { abrirPlanilla, estadoPlanilla } from './planilla.js';
-import { traerPlanillaPrevia, alCambiarPlanilla, planillaPrevia } from './planilla-entorno.js';
+import { traerPlanillaPrevia, alMandarPlanilla, planillaPrevia, borradorPlanilla, guardarBorradorPlanilla } from './planilla-entorno.js';
 import { NOVEDADES } from './novedades.js';
 import { ico } from './iconos.js';
 
 const DUENO = 'DUENO';
-alCambiarPlanilla(() => redibujarListas());
 
 /** Fumigación y desratización tienen las mismas normas (desde 22/12/2026). */
 const CON_PLANILLA = ['FUMIGACION', 'DESRATIZACION'];
@@ -867,7 +866,7 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
   const faltanFotos = hecha && t.tipo === 'AVISO' && t.entregaAviso === 'FOTO' && !idsAviso.length; // esperan el wifi del operario
   const dejaAviso = !!t.aviso && t.aviso !== 'NO';
   const faltaCobro = hecha && t.seCobra && t.abono !== 'SI', faltaAviso = hecha && dejaAviso && t.avisoEntregado !== 'SI';
-  const faltaPlanilla = hecha && t.conPlanilla && !t.planillaUsada, sinPdf = t.planillaUsada && !t.planillaPdfId;
+  const faltaPlanilla = hecha && t.conPlanilla && !t.planillaUsada, sinPdf = t.planillaUsada && !t.planillaPdfId && !t._guardando;
   const mal = (x) => `<span class="mal-txt">${x}</span>`;
   const trae = (x) => `<span class="t-trae">${x}</span>`; // planilla, fotos, observación: subrayado y más fuerte (26/12/2026)
   // Tarea corrida de otro día (por el operario o por Darío).
@@ -963,7 +962,8 @@ function tarjetaTarea(t, { conDueno = true, mov = null, soloVer = false, abierta
   // Planilla de control (la hace el operario en el celular; el PDF queda en el Drive).
   if (t.planillaUsada && t.planillaPdfId) {
     datos.push(dato(ico.planilla, `<strong>${t.conPlanilla ? 'Planilla generada' : 'Planilla extra'}</strong><div class="par">${enlace(`https://drive.google.com/file/d/${encodeURIComponent(t.planillaPdfId)}/view`, 'Ver planilla')}</div>`));
-  } else if (sinPdf) datos.push(dato(ico.planilla, mal('Planilla sin PDF')));
+  } else if (t.planillaUsada && t._guardando) datos.push(dato(ico.planilla, '<strong>Planilla terminada</strong>El PDF se arma cuando se mande'));
+  else if (sinPdf) datos.push(dato(ico.planilla, mal('Planilla sin PDF')));
   else if (faltaPlanilla) datos.push(dato(ico.planilla, mal('Faltó la planilla')));
 
   // Botones. Mis trabajos = operarios: observación y fotos en TODAS las tareas, durante (fumigación y tanque: después de "Comencé") y después.
@@ -1199,6 +1199,13 @@ window.addEventListener('planilla-armada', (e) => {
   if (t && t.operarioId === DUENO && llevaInicio(t) && !t.comenzadaEn && t.estado === 'PENDIENTE') comenzarTareaDueno(t, true);
 });
 
+// Planilla terminada: se ve hecha al instante y se manda por detrás; el PDF lo arma el servidor al recibirla.
+alMandarPlanilla((t, planilla) => {
+  const ahora = buscarTarea(t.id) || t; // cambió desde que se abrió la planilla ("Comencé", por ejemplo)
+  porDetras(ahora, [{ id: t.id, nueva: { ...ahora, planillaUsada: true, planillaPdfId: '' } }], 'tareas.planilla', { id: t.id, planilla },
+    '', 'No se pudo mandar la planilla', 'planilla|' + t.id);
+});
+
 function buscarTarea(id) {
   return estado.tareasMes.find((t) => t.id === id) || (estado.misTareas || []).find((t) => t.id === id);
 }
@@ -1260,9 +1267,9 @@ function conectarAcciones(raiz, recargar) {
  * Muestra el cambio al instante y lo deja en la lista de lo que hay que mandar (envios.js).
  * cambios: [{ id, nueva }] — nueva = cómo queda la tarea (null = desaparece).
  */
-function porDetras(original, cambios, accion, datos, textoOk, textoError) {
+function porDetras(original, cambios, accion, datos, textoOk, textoError, clave = '') {
   encolar({
-    accion, datos, textoError,
+    accion, datos, textoError, clave,
     rotulo: `${original.titulo || original.nombre || original.direccion || ''} — ${fechaCorta(original.fecha)}`,
     cambios: cambios.map((c) => ({ ...c, antes: c.id === original.id ? original : null })),
   });
@@ -1271,7 +1278,8 @@ function porDetras(original, cambios, accion, datos, textoOk, textoError) {
 
 alEnviar({
   cambio: () => redibujarLocal(),
-  enviado(e) {
+  enviado(e, r) {
+    if (e.accion === 'tareas.planilla') aviso(r && r.planillaPdfId ? 'Planilla guardada y PDF listo' : 'Planilla guardada, pero el PDF falló: tocá "Generar el PDF"', r && r.planillaPdfId ? 'ok' : 'error');
     if (e.accion === 'tareas.fotos') fotosBajadas.delete('T' + e.datos.id);
     const cobros = e.accion === 'tareas.confirmarCobro' && memoria('tareas.pendientesDePago');
     if (cobros) guardarMemoria('tareas.pendientesDePago', {}, cobros.filter((t) => t.id !== e.datos.id));
@@ -1291,6 +1299,8 @@ alEnviar({
       botones: [{ texto: nueva ? 'Descartar' : 'Deshacer', valor: 'no' }, { texto: 'Reintentar', valor: 'si', clase: 'primario' }],
     });
     if (r === 'si') return true;
+    const b = e.accion === 'tareas.planilla' && borradorPlanilla(e.datos.id);
+    if (b) { b.terminada = false; guardarBorradorPlanilla(e.datos.id, b); } // lo marcado no se pierde: se puede volver a terminar
     aviso(nueva ? 'Tarea descartada' : 'Se dejó como estaba');
     refrescarLista();
     return false;

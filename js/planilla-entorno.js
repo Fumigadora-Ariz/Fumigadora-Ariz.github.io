@@ -1,9 +1,8 @@
 // Lo que la pantalla de planilla (planilla.js, copiada de la app de operarios) usa en la General.
-// Acá la planilla se manda al servidor en el momento (la General siempre trabaja con conexión);
-// si falla, queda guardada en el equipo y se puede volver a mandar con "Terminar planilla".
-import { llamar, tareaEnviada, escribir, sesionGuardada } from './api.js';
+// La planilla terminada va en la lista de lo que falta mandar (envios.js), como los demás cambios: sin señal queda
+// pendiente y se manda sola (30/12/2026).
+import { llamar, escribir, sesionGuardada } from './api.js';
 import { esperar } from './envios.js';
-import { aviso } from './ui.js';
 
 export { esc, $, $$, fechaCorta, aviso, dialogo } from './ui.js';
 
@@ -68,21 +67,7 @@ function guardarPrevia(id, x) {
 }
 window.addEventListener('buscar-previa', (e) => traerPlanillaPrevia(e.detail)); // "Probar de nuevo"
 
-/** Se llama cuando la planilla cambia de estado (para redibujar la tarjeta). */
-let alCambiar = () => {};
-export function alCambiarPlanilla(fn) { alCambiar = fn; }
-
-export async function mandarPlanilla(t, planilla) {
-  aviso('Mandando la planilla y armando el PDF…');
-  try {
-    await esperar(t.id); // primero, lo que falta mandar de esa tarea ("Comencé", por ejemplo)
-    const nueva = await llamar('tareas.planilla', { id: t.id, planilla });
-    tareaEnviada(t.id, nueva);
-    aviso(nueva.planillaPdfId ? 'Planilla guardada y PDF listo' : 'Planilla guardada, pero el PDF falló: tocá "Generar el PDF"', nueva.planillaPdfId ? 'ok' : 'error');
-  } catch (e) {
-    const p = borradorPlanilla(t.id);
-    if (p) { p.terminada = false; guardarBorradorPlanilla(t.id, p); }
-    aviso('No se pudo mandar la planilla: ' + e.message + ' Quedó guardada; entrá y tocá "Terminar planilla" de nuevo.', 'error');
-  }
-  alCambiar();
-}
+/** app.js dice cómo se manda: fn(tarea, planilla). */
+let mandar = () => {};
+export function alMandarPlanilla(fn) { mandar = fn; }
+export function mandarPlanilla(t, planilla) { mandar(t, planilla); }

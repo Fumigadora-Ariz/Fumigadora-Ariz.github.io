@@ -2,7 +2,7 @@
 // Estrategia "abrir con lo guardado y actualizar por detrás": la app abre al instante con la
 // copia del equipo (no espera a internet) y en paralelo baja lo nuevo; la próxima vez que se
 // abre ya usa la versión nueva. Sin conexión, igual abre.
-const VERSION = 'fa-general-1.0.0-20261230-063912';
+const VERSION = 'fa-general-1.0.0-20261230-064542';
 const ARCHIVOS = [
   './', 'index.html', 'diseno.css', 'app.css', 'manifest.webmanifest',
   'letras/barlow-400.woff2', 'letras/barlow-500.woff2', 'letras/barlow-600.woff2', 'letras/barlow-sc-500.woff2', 'letras/barlow-sc-600.woff2',
@@ -30,7 +30,7 @@ self.addEventListener('activate', (e) => {
 // Aviso sin contenido: puede ser el resumen de las 7:00 o cambios de los operarios.
 // Se le pregunta al servidor cuál es (avisos.leer); sin internet o sin sesión, se muestra el del resumen.
 self.addEventListener('push', (e) => {
-  e.waitUntil(Promise.all([mostrarAviso(), refrescarDatos()]));
+  e.waitUntil(Promise.all([mostrarAviso(), mandarYRefrescar()]));
 });
 
 async function mostrarAviso() {
@@ -82,7 +82,71 @@ async function avisoCambios(nuevos) {
 }
 
 // Android le da un rato a la app cada tanto (si está instalada): se trae lo último.
-self.addEventListener('periodicsync', (e) => { if (e.tag === 'al-dia') e.waitUntil(refrescarDatos()); });
+self.addEventListener('periodicsync', (e) => { if (e.tag === 'al-dia') e.waitUntil(mandarYRefrescar()); });
+const mandarYRefrescar = () => mandarPendiente(false).catch(() => {}).then(refrescarDatos);
+
+// ---------- Mandar lo pendiente con la app cerrada (30/12/2026) ----------
+// envios.js deja la cola en 'envios' y pide el aviso 'mandar'. Chrome lo dispara cuando hay conexión; si algo falla por la
+// señal, se tira un error y Chrome vuelve a probar más tarde. Lo que ya salió queda en 'hechos' para que la app no lo repita.
+self.addEventListener('sync', (e) => {
+  if (e.tag !== 'mandar') return;
+  e.waitUntil(mandarPendiente(true).then((r) => { if (r === 'despues') throw new Error('Quedó pendiente'); }));
+});
+
+async function conKv(modo, fn) {
+  const db = await new Promise((ok, mal) => {
+    const r = indexedDB.open('fa-fondo', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error);
+  });
+  try {
+    return await new Promise((ok, mal) => {
+      const tx = db.transaction('kv', modo), kv = tx.objectStore('kv'), a = kv.get('envios'), b = kv.get('hechos');
+      let r;
+      b.onsuccess = () => { r = fn(a.result, b.result || {}, kv); };
+      tx.oncomplete = () => ok(r); tx.onerror = tx.onabort = () => mal(tx.error);
+    });
+  } finally { db.close(); }
+}
+
+/** Manda en orden todo lo que falta. 'listo' = nada más para hacer acá; 'despues' = hay que volver a probar. */
+async function mandarPendiente(esperarTurno) {
+  let r = 'seguir', salio = false;
+  while (r === 'seguir') {
+    const corte = new AbortController(), reloj = setTimeout(() => corte.abort(), 100000);
+    const turno = (candado) => { clearTimeout(reloj); return candado ? mandarUno() : 'despues'; };
+    try {
+      r = self.navigator.locks
+        ? await self.navigator.locks.request('fa-envios', esperarTurno ? { signal: corte.signal } : { ifAvailable: true }, turno)
+        : await mandarUno();
+    } catch { r = 'despues'; } finally { clearTimeout(reloj); }
+    if (r === 'seguir') salio = true;
+  }
+  if (salio) (await self.clients.matchAll({ type: 'window' })).forEach((v) => v.postMessage({ tipo: 'envios-mandados' }));
+  return r;
+}
+
+async function mandarUno() {
+  const x = await conKv('readonly', (envios, hechos) => {
+    const e = envios && envios.cola.find((c) => !hechos[c.eid]);
+    return e ? { e, backend: envios.backend, auth: envios.auth } : null;
+  });
+  if (!x) return 'listo';
+  const body = JSON.stringify({ accion: x.e.accion, datos: x.e.datos, auth: x.auth });
+  const corte = new AbortController();
+  const reloj = setTimeout(() => corte.abort(), x.e.accion === 'tareas.planilla' || body.length > 200000 ? 150000 : 45000);
+  let j;
+  try {
+    const resp = await fetch(x.backend, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, signal: corte.signal });
+    j = await resp.json();
+  } catch { return 'despues'; } finally { clearTimeout(reloj); }
+  // Ocupado: se prueba más tarde. Si no lo acepta (o venció la sesión), queda para que la app pregunte al abrirla.
+  if (!j.ok) return ['OCUPADO', 'ERROR'].includes(j.codigo) ? 'despues' : 'listo';
+  await conKv('readwrite', (envios, hechos, kv) => {
+    if (envios && envios.cola.some((c) => c.eid === x.e.eid)) kv.put({ ...hechos, [x.e.eid]: { r: j.resultado } }, 'hechos');
+  });
+  return 'seguir';
+}
 
 function leerFondo() {
   return new Promise((ok) => {

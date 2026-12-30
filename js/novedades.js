@@ -306,4 +306,11 @@ export const NOVEDADES = [
       cambios: ['Lo que marcan con mala señal, o cerrando la app enseguida, ahora se manda solo sin volver a abrirla.'],
     },
   },
+  {
+    id: '2026-12-30b',
+    cambios: [
+      'Planillas sin señal: quedan pendientes y se mandan solas cuando vuelve. Ya no hace falta tocar "Terminar planilla" de nuevo.',
+      'Con la app cerrada: lo que quedó sin mandar sale solo cuando vuelve la señal (Android decide el momento). Si no llegó a salir, se manda al abrir la app.',
+    ],
+  },
 ];

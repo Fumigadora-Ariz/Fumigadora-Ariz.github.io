@@ -150,7 +150,7 @@ function anotarEn(clave, ms) {
   try { localStorage.setItem(CLAVE_EN, JSON.stringify(en)); } catch { /* no importa */ }
 }
 
-function abrirDb() {
+export function abrirDb() {
   return new Promise((ok, mal) => {
     const r = indexedDB.open('fa-fondo', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('kv');
