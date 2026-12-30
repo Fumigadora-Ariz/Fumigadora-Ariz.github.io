@@ -1473,6 +1473,7 @@ async function preguntarCompletar(t) {
   return datos;
 }
 
+const AVISOS_MANO_MAX = 4; // avisos del mes que viene en una misma tarea
 const FOTOS_AVISO_MAX = 5; // el servidor no acepta más
 
 /** Comparte las fotos del aviso (WhatsApp u otra app) como fotos, todas juntas. */
@@ -1842,10 +1843,11 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
   const modoHora0 = v.rangoDesde ? 'RANGO' : v.horario ? 'HORA'
     : (base ? (v.sinHorario || !HORA_OBLIGATORIA.includes(v.tipo)) : false) ? 'SIN' : '';
   const opciones = [...estado.operarios.filter((o) => o.habilitado || o.id === v.operarioId), { id: DUENO, nombre: 'Yo (Mis trabajos)' }];
-  const [proxFecha, proxHora] = (() => {
-    const m = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}:\d{2})$/.exec(v.avisoProximo || '');
-    return m ? [`${m[3]}-${m[2]}-${m[1]}`, m[4]] : ['', ''];
-  })();
+  // Avisos a mano: uno o varios, hay edificios que se fumigan dos veces por mes (30/12/2026). En la tarea va todo junto
+  // como texto ("08/01/2027 09:00 y 22/01/2027 09:00"), así los operarios lo ven sin actualizar su app.
+  let avisosMano = [...String(v.avisoProximo || '').matchAll(/(\d{2})\/(\d{2})\/(\d{4}) (\d{2}:\d{2})/g)]
+    .map((m) => ({ f: `${m[3]}-${m[2]}-${m[1]}`, h: m[4] }));
+  if (!avisosMano.length) avisosMano = [{ f: '', h: '' }];
 
   cabecera(t ? 'Editar tarea' : 'Nueva tarea', { antes: `<button type="button" class="btn-icono" id="f-cancelar" title="Cancelar" aria-label="Cancelar">${ico.no}</button>` });
   c.innerHTML = `<div id="tanda"></div>
@@ -1902,10 +1904,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
         <label><input type="radio" name="aviso" value="MANO" ${v.aviso === 'MANO' ? 'checked' : ''}>A mano</label>
         <label><input type="radio" name="aviso" value="IMPRESO" ${v.aviso === 'IMPRESO' ? 'checked' : ''}>Impreso</label></div>
         <div class="ayuda" id="aviso-ayuda"></div></div>
-      <div class="fila-2" id="aviso-mano">
-        <div class="campo"><label for="f-prox-fecha">Próximo servicio: día</label><input type="date" id="f-prox-fecha" value="${esc(proxFecha)}"></div>
-        <div class="campo"><span class="etiqueta">Hora</span>${campoHora('f-prox-hora', proxHora)}</div>
-      </div>
+      <div id="aviso-mano"></div>
     </div>
     <div class="campo"><label for="f-nota">Nota (opcional)</label>
       <textarea id="f-nota" maxlength="500">${esc(v.nota)}</textarea>
@@ -1918,6 +1917,7 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
   </form>`;
 
   const form = $('#form-tarea');
+  dibujarAvisosMano();
   conectarHoras(form);
   ajustarTextos(form);
   // "Otra tarea" con un trabajo elegido (cliente que no está cargado): se queda en "Otra tarea", pero la tarea
@@ -2232,6 +2232,23 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     });
   }
 
+  /** Los días y horas de los avisos a mano, como están en pantalla. */
+  function leerAvisosMano() {
+    return avisosMano.map((_, i) => ({ f: $('#f-prox-fecha-' + i).value, h: $('#f-prox-hora-' + i).value }));
+  }
+  function dibujarAvisosMano() {
+    const n = avisosMano.length, caja = $('#aviso-mano');
+    caja.innerHTML = avisosMano.map((a, i) => `<div class="fila-2">
+        <div class="campo"><label for="f-prox-fecha-${i}">${n > 1 ? `Aviso ${i + 1}: día` : 'Próximo servicio: día'}</label><input type="date" id="f-prox-fecha-${i}" value="${esc(a.f)}"></div>
+        <div class="campo"><span class="etiqueta">Hora</span>${campoHora('f-prox-hora-' + i, a.h)}</div>
+      </div>`).join('') + `<div class="avisos-btns">
+        ${n < AVISOS_MANO_MAX ? '<button type="button" class="btn" id="aviso-mas">+ Agregar otro aviso</button>' : ''}
+        ${n > 1 ? `<button type="button" class="btn" id="aviso-menos">Quitar el ${n}</button>` : ''}</div>`;
+    conectarHoras(caja);
+    if ($('#aviso-mas')) $('#aviso-mas').onclick = () => { avisosMano = [...leerAvisosMano(), { f: '', h: '' }]; dibujarAvisosMano(); };
+    if ($('#aviso-menos')) $('#aviso-menos').onclick = () => { avisosMano = leerAvisosMano().slice(0, -1); dibujarAvisosMano(); };
+  }
+
   /** Lee y controla el formulario. Devuelve los datos de la tarea, o nada si falta algo (y lo avisa). */
   function leer() {
     const tipo = tipoSel();
@@ -2265,9 +2282,12 @@ async function vistaFormulario(id, params, { seguir = false, pre = null } = {}) 
     d.aviso = d.clienteTipo === 'CONSORCIO' && tipo !== 'TANQUE' && !(tipo === 'AVISO' && !(t && t.tipo === 'AVISO')) ? avisoSel() : 'NO';
     d.avisoProximo = '';
     if (d.aviso === 'MANO') {
-      const f = $('#f-prox-fecha').value, h = $('#f-prox-hora').value;
-      if (!f || !h) return aviso('Poné día y hora del próximo servicio para el aviso a mano', 'error');
-      d.avisoProximo = `${fechaCorta(f)} ${h}`;
+      const xs = leerAvisosMano(), falta = xs.findIndex((x) => !x.f || !x.h);
+      if (falta >= 0) return aviso(xs.length > 1 ? `Falta el día o la hora del aviso ${falta + 1}` : 'Poné día y hora del próximo servicio para el aviso a mano', 'error');
+      const claves = xs.map((x) => x.f + ' ' + x.h).sort(); // del más cercano al más lejano
+      if (new Set(claves).size < claves.length) return aviso('Hay dos avisos con el mismo día y hora', 'error');
+      const textos = claves.map((k) => `${fechaCorta(k.slice(0, 10))} ${k.slice(11)}`);
+      d.avisoProximo = textos.length > 1 ? textos.slice(0, -1).join(', ') + ' y ' + textos[textos.length - 1] : textos[0];
     }
     // Controles antes de mandar (el backend también controla).
     if (!d.operarioId) return aviso('Elegí para quién es la tarea', 'error');

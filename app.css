@@ -83,6 +83,7 @@ textarea.crece { overflow: hidden; resize: none; }
 .formu { padding: .6rem 1.25rem 0; }
 .campo { margin: 0 0 1.1rem; min-width: 0; }
 .campo > label, .campo > .etiqueta { display: block; font-weight: 600; font-size: .97rem; margin-bottom: .45rem; }
+.avisos-btns { display: flex; flex-wrap: wrap; gap: .6rem; margin: .2rem 0 1rem; }
 .fila-2 { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
 .falta { color: var(--rojo); font-weight: 500; font-size: .93rem; margin-top: .35rem; } .falta:empty { display: none; }
 .segmentos { display: flex; background: #d2d7dd; border-radius: 13px; padding: 3px; }

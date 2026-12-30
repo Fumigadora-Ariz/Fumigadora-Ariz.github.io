@@ -313,4 +313,10 @@ export const NOVEDADES = [
       'Con la app cerrada: lo que quedó sin mandar sale solo cuando vuelve la señal (Android decide el momento). Si no llegó a salir, se manda al abrir la app.',
     ],
   },
+  {
+    id: '2026-12-30c',
+    cambios: [
+      'Aviso del mes siguiente a mano: podés cargar hasta 4 en la misma tarea, con "+ Agregar otro aviso". Al operario le aparecen todos juntos.',
+    ],
+  },
 ];
